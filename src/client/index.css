@@ -1,159 +1,25 @@
 @import 'tailwindcss';
 
-/* ================= FLUID ARTICULATED CHARACTER & CATWALK MOTION ================= */
-
-@keyframes legStrideLeft {
-  0%,
-  100% {
-    transform: translateY(-6px) scale(1.045) rotate(-2.5deg);
-    filter: brightness(1.06);
-  }
-  50% {
-    transform: translateY(2px) scale(0.955) rotate(2deg);
-    filter: brightness(0.86);
-  }
-}
-
-@keyframes legStrideRight {
-  0%,
-  100% {
-    transform: translateY(2px) scale(0.955) rotate(-2deg);
-    filter: brightness(0.86);
-  }
-  50% {
-    transform: translateY(-6px) scale(1.045) rotate(2.5deg);
-    filter: brightness(1.06);
-  }
-}
-
-@keyframes hipSwagger {
-  0%,
-  100% {
-    transform: translateX(-2.5px) rotate(-1.8deg);
-  }
-  50% {
-    transform: translateX(2.5px) rotate(1.8deg);
-  }
-}
-
-@keyframes torsoContrapposto {
-  0%,
-  100% {
-    transform: translateY(-1px) rotate(2.2deg) scaleX(0.985);
-  }
-  25% {
-    transform: translateY(-3.5px) rotate(0deg) scaleX(1);
-  }
-  50% {
-    transform: translateY(-1px) rotate(-2.2deg) scaleX(0.985);
-  }
-  75% {
-    transform: translateY(-3.5px) rotate(0deg) scaleX(1);
-  }
-}
-
-@keyframes headPoise {
-  0%,
-  100% {
-    transform: translateY(-1px) rotate(-1.8deg);
-  }
-  50% {
-    transform: translateY(-2.5px) rotate(1.8deg);
-  }
-}
-
-/* Multi-Beat Real-Life Supermodel Pose Sequence */
-@keyframes supermodelPoseTorso {
-  0%,
-  100% {
-    transform: translateY(0) rotate(0deg) scaleX(1);
-  }
-  18%,
-  36% {
-    transform: translateX(-3px) translateY(-3px) rotate(-3.4deg) scaleX(0.95);
-  }
-  55%,
-  75% {
-    transform: translateX(3px) translateY(-4px) rotate(3.2deg) scaleX(0.95);
-  }
-  88% {
-    transform: translateY(-2px) rotate(-1deg) scaleX(1.02);
-  }
-}
-
-@keyframes supermodelPoseHead {
-  0%,
-  100% {
-    transform: rotate(0deg) translateY(0);
-  }
-  18%,
-  36% {
-    transform: rotate(3.6deg) translateY(-3px);
-  }
-  55%,
-  75% {
-    transform: rotate(-3.4deg) translateY(-4px);
-  }
-}
-
-@keyframes supermodelPoseLegFront {
-  0%,
-  100% {
-    transform: translateY(0) scale(1);
-  }
-  18%,
-  36% {
-    transform: translateX(-2px) translateY(-3px) scale(1.035);
-    filter: brightness(1.05);
-  }
-  55%,
-  75% {
-    transform: translateX(1px) translateY(1px) scale(0.97);
-    filter: brightness(0.9);
-  }
-}
-
-@keyframes mirrorBreathe {
-  0%,
-  100% {
-    transform: translateY(0px) scaleY(1);
-  }
-  50% {
-    transform: translateY(-2.5px) scaleY(1.012);
-  }
-}
-
-@keyframes mirrorHeadCheck {
-  0%,
-  100% {
-    transform: rotate(0deg);
-  }
-  30% {
-    transform: rotate(-2deg) translateY(-1px);
-  }
-  70% {
-    transform: rotate(2deg) translateY(-1px);
-  }
-}
-
-/* Catwalk Entrance: Emerges from backstage arch in deep perspective & struts forward */
 @keyframes catwalkApproach {
-  0% {
-    transform: translateY(-76px) scale(0.54);
-    filter: brightness(0.75);
+  from {
+    transform: translateY(-74px) scale(0.48);
+    filter: brightness(0.72);
   }
-  72% {
-    transform: translateY(4px) scale(1.04);
-    filter: brightness(1.05);
-  }
-  86% {
-    transform: translateY(-3px) scale(0.99);
-    filter: brightness(1.08);
-  }
-  100% {
-    transform: translateY(0px) scale(1);
+  to {
+    transform: translateY(0) scale(1);
     filter: brightness(1);
   }
+}
+
+.avatar-depth {
+  filter: drop-shadow(1px 2px 0 rgb(15 23 42 / 28%));
+}
+
+.avatar-reflection {
+  transform-origin: 50% 97%;
+  transform: scaleY(-0.26);
+  opacity: 0.23;
+  mask-image: linear-gradient(to top, black 4%, transparent 49%);
 }
 
 /* Spotlight Cone Sweeping Across Stage */
@@ -306,12 +172,12 @@
   }
 }
 
-@keyframes parallaxScroll {
+@keyframes streetArrival {
   from {
-    transform: translateX(0);
+    transform: translateX(var(--street-from));
   }
   to {
-    transform: translateX(-50%);
+    transform: translateX(var(--street-to));
   }
 }
 
@@ -430,50 +296,6 @@
 
 /* ================= UTILITY ANIMATION CLASSES ================= */
 
-.animate-leg-left {
-  animation: legStrideLeft 0.56s ease-in-out infinite;
-}
-
-.animate-leg-right {
-  animation: legStrideRight 0.56s ease-in-out infinite;
-}
-
-.animate-hip-swagger {
-  animation: hipSwagger 0.56s ease-in-out infinite;
-}
-
-.animate-torso-strut {
-  animation: torsoContrapposto 0.56s ease-in-out infinite;
-}
-
-.animate-head-poise {
-  animation: headPoise 0.56s ease-in-out infinite;
-}
-
-.animate-pose-torso {
-  animation: supermodelPoseTorso 3.8s ease-in-out infinite;
-}
-
-.animate-pose-head {
-  animation: supermodelPoseHead 3.8s ease-in-out infinite;
-}
-
-.animate-pose-leg {
-  animation: supermodelPoseLegFront 3.8s ease-in-out infinite;
-}
-
-.animate-mirror-breathe {
-  animation: mirrorBreathe 2.6s ease-in-out infinite;
-}
-
-.animate-mirror-head {
-  animation: mirrorHeadCheck 4.2s ease-in-out infinite;
-}
-
-.animate-catwalk-approach {
-  animation: catwalkApproach 2.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
 .animate-spotlight-sweep {
   animation: spotlightSweep 4.5s ease-in-out infinite;
 }
@@ -514,8 +336,11 @@
   animation: sunburstSpin 12s linear infinite;
 }
 
-.animate-parallax {
-  animation: parallaxScroll 12s linear infinite;
+.street-panorama {
+  transform: translateX(var(--street-to));
+}
+.street-panorama.is-walking {
+  animation: streetArrival 1150ms ease-out both;
 }
 
 .animate-aura-pulse {
@@ -557,13 +382,9 @@
   image-rendering: crisp-edges;
 }
 
-.avatar-3d-pop {
-  filter: drop-shadow(-2px -2px 0 rgba(255, 251, 235, 0.72))
-    drop-shadow(3px 5px 0 rgba(15, 23, 42, 0.52));
-}
-
 .font-pixel {
-  font-family: ui-monospace, 'Cascadia Mono', 'SFMono-Regular', Menlo, Consolas, monospace;
+  font-family:
+    ui-monospace, 'Cascadia Mono', 'SFMono-Regular', Menlo, Consolas, monospace;
   letter-spacing: 0.03em;
 }
 
@@ -583,7 +404,9 @@
   border: 2px solid #18181b;
   box-shadow: 3px 3px 0 #18181b;
   border-radius: 5px;
-  transition: transform 80ms ease, box-shadow 80ms ease;
+  transition:
+    transform 80ms ease,
+    box-shadow 80ms ease;
 }
 
 .pixel-btn:active:not(:disabled) {
@@ -603,4 +426,96 @@
   border-radius: 3px;
   transform: rotate(-4deg);
   display: inline-block;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+.runway-model {
+  bottom: 17%;
+}
+
+.runway-entrance {
+  animation: catwalkApproach 3600ms cubic-bezier(0.35, 0, 0.45, 1) both;
+  transform-origin: center bottom;
+}
+
+.runway-caption {
+  background: rgb(9 13 22 / 92%);
+  border: 1px solid rgb(252 211 77 / 72%);
+  border-radius: 4px;
+  color: #fef3c7;
+  font:
+    700 0.75rem/1.3 ui-monospace,
+    monospace;
+  padding: 0.5rem 0.65rem;
+}
+
+button.runway-caption {
+  cursor: pointer;
+}
+button.runway-caption:hover {
+  background: #312e81;
+}
+
+.runway-progress {
+  display: flex;
+  gap: 3px;
+  margin-top: 0.35rem;
+}
+
+.runway-progress span {
+  flex: 1;
+  height: 3px;
+  background: rgb(255 255 255 / 22%);
+  overflow: hidden;
+}
+
+.runway-progress i,
+.runway-progress .is-complete {
+  background: #fcd34d;
+}
+.runway-progress i {
+  display: block;
+  height: 100%;
+  animation: runwayProgress linear both;
+}
+@keyframes runwayProgress {
+  from {
+    width: 0;
+  }
+  to {
+    width: 100%;
+  }
+}
+
+.animate-fit-spark {
+  animation: fitSpark 440ms ease-out both;
+}
+@keyframes fitSpark {
+  from {
+    transform: translateY(5px) scale(0.4);
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+  }
+  to {
+    transform: translateY(-13px) scale(1.1);
+    opacity: 0;
+  }
+}
+.dev-select {
+  min-width: 0;
+  border: 1px solid #18181b;
+  border-radius: 4px;
+  background: white;
+  padding: 0.45rem;
 }

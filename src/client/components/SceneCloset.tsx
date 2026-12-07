@@ -1,3 +1,4 @@
+import { useLanguage } from '../utils/language';
 import { useState } from 'react';
 import {
   FASHION_CATALOG,
@@ -67,12 +68,15 @@ export const SceneCloset = ({
   onBuyItem,
   onGoToStreet,
 }: SceneClosetProps) => {
+  const { t } = useLanguage();
   const [activeSlot, setActiveSlot] = useState<ItemSlot>('top');
   const [rackMode, setRackMode] = useState<RackMode>('closet');
   const [openDrawer, setOpenDrawer] = useState<DrawerTab>(null);
   const [selectedJudgeIdx, setSelectedJudgeIdx] = useState<number | null>(null);
   const [inspectedId, setInspectedId] = useState<string | null>(null);
-  const [tryOnOverrides, setTryOnOverrides] = useState<Partial<EquippedOutfit>>({});
+  const [tryOnOverrides, setTryOnOverrides] = useState<Partial<EquippedOutfit>>(
+    {}
+  );
   const [showItemDetail, setShowItemDetail] = useState(false);
   const [showScoreDetail, setShowScoreDetail] = useState(false);
   const [showFgSilhouette, setShowFgSilhouette] = useState(true);
@@ -85,7 +89,13 @@ export const SceneCloset = ({
 
   // Clean out any tryOnOverride whose item has now been bought & owned
   const activeTryOn: Partial<EquippedOutfit> = {};
-  for (const slotKey of ['head', 'top', 'bottom', 'shoes', 'accessory'] as const) {
+  for (const slotKey of [
+    'head',
+    'top',
+    'bottom',
+    'shoes',
+    'accessory',
+  ] as const) {
     const tid = tryOnOverrides[slotKey];
     if (tid && !unlockedSet.has(tid)) {
       activeTryOn[slotKey] = tid;
@@ -108,13 +118,17 @@ export const SceneCloset = ({
 
   const breakdown = evaluateOutfitStats(mirrorOutfit, dailyTheme);
   const totalPreviewScore =
-    breakdown.baseOutfitScore + breakdown.themeMatchScore + breakdown.setBonusScore;
+    breakdown.baseOutfitScore +
+    breakdown.themeMatchScore +
+    breakdown.setBonusScore;
 
   const activeInspectItem =
     getFashionItem(inspectedId ?? mirrorOutfit[activeSlot]) ??
     visibleItems[0] ??
     allSlotItems[0];
-  const activeInspectOwned = activeInspectItem ? unlockedSet.has(activeInspectItem.id) : false;
+  const activeInspectOwned = activeInspectItem
+    ? unlockedSet.has(activeInspectItem.id)
+    : false;
 
   const triggerRummage = (playWardrobeCloud = true) => {
     if (playWardrobeCloud) {
@@ -196,15 +210,20 @@ export const SceneCloset = ({
     setTryOnOverrides({});
     triggerRummage(true);
     const pickRandomOwned = (slot: ItemSlot, currentId: string): string => {
-      let pool = getItemsBySlot(slot).filter((item) => unlockedSet.has(item.id));
+      let pool = getItemsBySlot(slot).filter((item) =>
+        unlockedSet.has(item.id)
+      );
       if (slot === 'head' && pool.length > 1) {
         const filtered = pool.filter((item) =>
-          gender === 'male' ? item.id !== 'head_daily_bob' : item.id !== 'head_daily_messy'
+          gender === 'male'
+            ? item.id !== 'head_daily_bob'
+            : item.id !== 'head_daily_messy'
         );
         if (filtered.length > 0) pool = filtered;
       }
       if (pool.length === 0) return currentId;
-      const alt = pool.length > 1 ? pool.filter((i) => i.id !== currentId) : pool;
+      const alt =
+        pool.length > 1 ? pool.filter((i) => i.id !== currentId) : pool;
       const picked = alt[Math.floor(Math.random() * alt.length)];
       return picked ? picked.id : currentId;
     };
@@ -234,7 +253,7 @@ export const SceneCloset = ({
     <div className="flex flex-col gap-2.5 w-full max-w-4xl mx-auto">
       <LootRevealModal
         item={lootItem}
-        subtitle="ADDED TO YOUR WARDROBE!"
+        subtitle={t('ADDED TO YOUR WARDROBE!')}
         onClose={() => setLootItem(null)}
       />
 
@@ -243,17 +262,19 @@ export const SceneCloset = ({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2 min-w-0">
             <span className="font-pixel px-2 py-0.5 rounded-xs bg-amber-300 text-[#18181b] text-[10px] font-black border border-[#18181b]">
-              {isPractice ? `🎭 VAULT #${practiceIndex + 1}` : `#${dailyTheme.editionNumber}`}
+              {isPractice
+                ? `${t('🎭 VAULT #')}${practiceIndex + 1}`
+                : `#${dailyTheme.editionNumber}`}
             </span>
             <h2 className="text-sm sm:text-base font-black tracking-tight truncate">
-              {dailyTheme.title}
+              {t(dailyTheme.title)}
             </h2>
             {dailyTheme.targetStyles.map((tag) => (
               <span
                 key={tag}
                 className="font-pixel px-2 py-0.5 text-[10px] font-bold bg-[#18181b]/75 border border-amber-300/80 rounded-xs text-amber-200"
               >
-                ★ {STYLE_LABELS[tag].name.split(' ')[0]}
+                ★ {t(STYLE_LABELS[tag].name.split(' ')[0]!)}
               </span>
             ))}
           </div>
@@ -267,9 +288,9 @@ export const SceneCloset = ({
                   ? 'bg-amber-300 text-[#18181b]'
                   : 'bg-[#18181b]/80 text-amber-200 hover:bg-[#18181b]'
               }`}
-              title="Stage 1 Memo & Lucky Styles"
+              title={t('Stage 1 Memo & Lucky Styles')}
             >
-              📜 MEMO
+              {t('📜 MEMO')}
               <span className="ml-1 inline-block w-1.5 h-1.5 rounded-full bg-rose-400 animate-pulse" />
             </button>
 
@@ -281,9 +302,9 @@ export const SceneCloset = ({
                   ? 'bg-amber-300 text-[#18181b]'
                   : 'bg-[#18181b]/80 text-amber-200 hover:bg-[#18181b]'
               }`}
-              title="Peek Today's 3 Judges"
+              title={t("Peek Today's 3 Judges")}
             >
-              ⚖️ JUDGES
+              {t('⚖️ JUDGES')}
             </button>
 
             <button
@@ -294,9 +315,10 @@ export const SceneCloset = ({
                   ? 'bg-pink-300 text-[#18181b]'
                   : 'bg-[#18181b]/80 text-indigo-200 hover:bg-[#18181b]'
               }`}
-              title="Practice Vault (14 Themes)"
+              title={t('Practice Vault (14 Themes)')}
             >
-              📚 VAULT ({PRACTICE_EDITION_OPTIONS.length})
+              {t('📚 VAULT (')}
+              {PRACTICE_EDITION_OPTIONS.length})
             </button>
           </div>
         </div>
@@ -304,12 +326,14 @@ export const SceneCloset = ({
         {openDrawer === 'memo' ? (
           <div className="pixel-memo mt-2 px-3 py-2 text-xs text-[#18181b] flex flex-wrap items-center justify-between gap-2">
             <span>
-              <strong className="font-pixel text-rose-700">{dailyTheme.stage1Memo.title}:</strong>{' '}
-              {dailyTheme.stage1Memo.textEn}
+              <strong className="font-pixel text-rose-700">
+                {t(dailyTheme.stage1Memo.title)}:
+              </strong>{' '}
+              {t(dailyTheme.stage1Memo.textEn)}
             </span>
             <span className="font-pixel text-[10px] px-2 py-0.5 bg-white border border-[#18181b] rounded-xs font-bold">
-              🍀 {STYLE_LABELS[dailyTheme.luckyStyle].name.split(' ')[0]} • 💀{' '}
-              {STYLE_LABELS[dailyTheme.cursedStyle].name.split(' ')[0]}
+              🍀 {t(STYLE_LABELS[dailyTheme.luckyStyle].name.split(' ')[0]!)} •
+              💀 {t(STYLE_LABELS[dailyTheme.cursedStyle].name.split(' ')[0]!)}
             </span>
           </div>
         ) : null}
@@ -340,22 +364,29 @@ export const SceneCloset = ({
                       fallback={<span className="text-base">🧐</span>}
                     />
                     <div className="min-w-0">
-                      <p className="font-pixel text-[9px] opacity-80">ROUND {idx + 1}</p>
-                      <p className="font-extrabold text-[11px] truncate">
-                        {idx === 2 && dailyTheme.secretVacantR3 ? '??? Vacant' : j.name}
+                      <p className="font-pixel text-[9px] opacity-80">
+                        {t('ROUND')} {idx + 1}
                       </p>
-                      <p className="font-pixel text-[9px] underline opacity-85">ⓘ Hint</p>
+                      <p className="font-extrabold text-[11px] truncate">
+                        {idx === 2 && dailyTheme.secretVacantR3
+                          ? t('??? Vacant')
+                          : j.name}
+                      </p>
+                      <p className="font-pixel text-[9px] underline opacity-85">
+                        {t('ⓘ Hint')}
+                      </p>
                     </div>
                   </button>
                 );
               })}
             </div>
-            {selectedJudgeIdx !== null && dailyTheme.judges[selectedJudgeIdx] ? (
+            {selectedJudgeIdx !== null &&
+            dailyTheme.judges[selectedJudgeIdx] ? (
               <div className="rounded-xs bg-[#090d16]/90 border border-amber-300/60 px-3 py-1.5 text-[11px] text-amber-100">
                 <strong className="text-amber-300">
-                  {dailyTheme.judges[selectedJudgeIdx]!.paperCriteria}:
+                  {t(dailyTheme.judges[selectedJudgeIdx]!.paperCriteria)}:
                 </strong>{' '}
-                {dailyTheme.judges[selectedJudgeIdx]!.hintText}
+                {t(dailyTheme.judges[selectedJudgeIdx]!.hintText)}
               </div>
             ) : null}
           </div>
@@ -365,7 +396,9 @@ export const SceneCloset = ({
           <div className="mt-2 pt-2 border-t border-white/20 space-y-1.5">
             <div className="flex items-center justify-between text-[11px]">
               <span className="font-pixel text-amber-200 font-bold">
-                {pulse ? `👥 ${pulse.stylistsToday} Live Today` : 'Select Runway Edition'}
+                {pulse
+                  ? `👥 ${pulse.stylistsToday} ${t('Live Today')}`
+                  : t('Select Runway Edition')}
               </span>
               {isPractice ? (
                 <button
@@ -377,7 +410,8 @@ export const SceneCloset = ({
                   }}
                   className="font-pixel px-2 py-0.5 bg-emerald-300 text-[#18181b] border border-[#18181b] rounded-xs text-[10px] font-black cursor-pointer"
                 >
-                  ← BACK TO DAILY #{officialEditionNumber}
+                  {t('← BACK TO DAILY #')}
+                  {officialEditionNumber}
                 </button>
               ) : null}
             </div>
@@ -397,7 +431,7 @@ export const SceneCloset = ({
                       : 'bg-[#0f172a]/90 text-white hover:bg-indigo-900 font-semibold'
                   }`}
                 >
-                  #{opt.index + 1} {opt.title}
+                  #{opt.index + 1} {t(opt.title)}
                 </button>
               ))}
             </div>
@@ -418,10 +452,12 @@ export const SceneCloset = ({
                   onChangeGender('female');
                 }}
                 className={`px-2.5 py-0.5 rounded-xs cursor-pointer ${
-                  gender === 'female' ? 'bg-pink-500 text-white' : 'text-slate-700'
+                  gender === 'female'
+                    ? 'bg-pink-500 text-white'
+                    : 'text-slate-700'
                 }`}
               >
-                ♀ FEMALE
+                {t('♀ FEMALE')}
               </button>
               <button
                 type="button"
@@ -430,10 +466,12 @@ export const SceneCloset = ({
                   onChangeGender('male');
                 }}
                 className={`px-2.5 py-0.5 rounded-xs cursor-pointer ${
-                  gender === 'male' ? 'bg-indigo-600 text-white' : 'text-slate-700'
+                  gender === 'male'
+                    ? 'bg-indigo-600 text-white'
+                    : 'text-slate-700'
                 }`}
               >
-                ♂ MALE
+                {t('♂ MALE')}
               </button>
             </div>
 
@@ -441,10 +479,10 @@ export const SceneCloset = ({
               <button
                 type="button"
                 onClick={handleRandomizeOwned}
-                title="Randomize from Owned Wardrobe"
+                title={t('Randomize from Owned Wardrobe')}
                 className="pixel-btn font-pixel px-2.5 py-0.5 bg-amber-300 hover:bg-amber-200 text-[#18181b] text-[10px] font-black cursor-pointer"
               >
-                🎲 MIX OWNED
+                {t('🎲 MIX OWNED')}
               </button>
               <button
                 type="button"
@@ -452,12 +490,14 @@ export const SceneCloset = ({
                   sfx.click();
                   setShowFgSilhouette((v) => !v);
                 }}
-                title="Switch Over-the-Shoulder vs Zoomed Mirror View"
+                title={t('Switch Over-the-Shoulder vs Zoomed Mirror View')}
                 className={`pixel-btn font-pixel px-2 py-0.5 text-[10px] font-black cursor-pointer ${
-                  showFgSilhouette ? 'bg-indigo-200 text-[#18181b]' : 'bg-white text-[#18181b]'
+                  showFgSilhouette
+                    ? 'bg-indigo-200 text-[#18181b]'
+                    : 'bg-white text-[#18181b]'
                 }`}
               >
-                {showFgSilhouette ? '🪞 ROOM' : '🔍 ZOOM'}
+                {showFgSilhouette ? t('🪞 ROOM') : t('🔍 ZOOM')}
               </button>
             </div>
           </div>
@@ -467,14 +507,14 @@ export const SceneCloset = ({
             {/* 1. Empty Wooden Wardrobe Fitting Room Background */}
             <OptionalImg
               src="/assets/backgrounds/closet_fitting_room_empty.png"
-              alt="Boutique Fitting Room"
+              alt={t('Boutique Fitting Room')}
               className={`absolute inset-0 w-full h-full object-fill pointer-events-none pixelated transition-transform duration-300 ${
                 !showFgSilhouette ? 'scale-[1.32] origin-[46%_48%]' : ''
               }`}
               fallback={
                 <OptionalImg
                   src="/assets/backgrounds/closet_fitting_room.png"
-                  alt="Boutique Fitting Room"
+                  alt={t('Boutique Fitting Room')}
                   className="absolute inset-0 w-full h-full object-fill pointer-events-none pixelated"
                   fallback={null}
                 />
@@ -514,7 +554,7 @@ export const SceneCloset = ({
                     gender={gender}
                     mode="mirror"
                     size="fill"
-                    empowerBurst={rummageTick > 0}
+                    empowerTick={rummageTick}
                   />
                 </div>
               </div>
@@ -539,15 +579,16 @@ export const SceneCloset = ({
             {tryOnItems.length > 0 ? (
               <div className="absolute top-2 left-2 z-30 flex items-center gap-1 rounded-xs border-2 border-[#18181b] bg-pink-200 px-2 py-0.5 shadow-[2px_2px_0_#18181b]">
                 <span className="font-pixel text-[9px] font-black text-[#18181b]">
-                  🏷️ TRYING ON ({tryOnItems.length})
+                  {t('🏷️ TRYING ON (')}
+                  {tryOnItems.length})
                 </span>
                 <button
                   type="button"
                   onClick={handleClearTryOn}
-                  title="Take off unpaid shop try-on items"
+                  title={t('Take off unpaid shop try-on items')}
                   className="font-pixel text-[9px] px-1 bg-[#18181b] text-amber-300 rounded-xs font-black cursor-pointer"
                 >
-                  ↩ OFF
+                  {t('↩ OFF')}
                 </button>
               </div>
             ) : null}
@@ -560,7 +601,7 @@ export const SceneCloset = ({
               >
                 <OptionalImg
                   src="/assets/vfx/wardrobe_rummage_fx.png"
-                  alt="Wardrobe Rummage"
+                  alt={t('Wardrobe Rummage')}
                   className="w-full h-full object-contain pixelated"
                   fallback={<span className="text-3xl">🧥✨</span>}
                 />
@@ -570,10 +611,10 @@ export const SceneCloset = ({
             {/* 6. REAL REAR-VIEW CHARACTER STANDING IN FRONT OF THE MIRROR */}
             {showFgSilhouette ? (
               <div
-                className="pointer-events-none absolute left-[13%] -bottom-[26%] w-[31%] aspect-[4/5] z-20 animate-mirror-breathe"
+                className="pointer-events-none absolute left-[5%] -bottom-[12%] w-[29%] aspect-[4/5] z-20"
                 style={{
                   filter:
-                    'brightness(0.88) contrast(1.04) drop-shadow(2px -2px 0 rgba(254, 240, 138, 0.55)) drop-shadow(-3px 4px 4px rgba(24, 24, 27, 0.45))',
+                    'brightness(0.92) drop-shadow(-2px 3px 2px rgba(24, 24, 27, 0.34))',
                 }}
               >
                 <BackStylist2D
@@ -590,17 +631,21 @@ export const SceneCloset = ({
             <div className="flex items-center justify-between gap-2 rounded-sm bg-[#fffbeb] border-2 border-[#18181b] px-2.5 py-1.5 text-xs shadow-[2px_2px_0_#18181b]">
               <div className="flex items-center gap-1.5 min-w-0">
                 <span className="font-pixel font-black text-indigo-900">
-                  ⚡ {totalPreviewScore} PTS
+                  ⚡ {totalPreviewScore} {t('PTS')}
                 </span>
                 <span className="font-pixel text-[10px] px-1.5 py-0.5 rounded-xs bg-amber-200 border border-[#18181b] font-bold truncate">
                   {breakdown.dominantStyle
-                    ? STYLE_LABELS[breakdown.dominantStyle].name.split(' ')[0]
-                    : 'MIX'}
+                    ? t(
+                        STYLE_LABELS[breakdown.dominantStyle].name.split(
+                          ' '
+                        )[0]!
+                      )
+                    : t('MIX')}
                   {breakdown.hasFullSetBonus ? ' ★SET' : ''}
                 </span>
                 {tryOnItems.length > 0 ? (
                   <span className="font-pixel text-[9px] text-rose-700 font-black">
-                    (PREVIEW)
+                    {t('(PREVIEW)')}
                   </span>
                 ) : null}
               </div>
@@ -612,15 +657,23 @@ export const SceneCloset = ({
                 }}
                 className="font-pixel px-2 py-0.5 rounded-xs border border-[#18181b] bg-white hover:bg-amber-100 text-[10px] font-black cursor-pointer"
               >
-                {showScoreDetail ? 'HIDE' : 'ⓘ STATS'}
+                {showScoreDetail ? t('HIDE') : t('ⓘ STATS')}
               </button>
             </div>
 
             {showScoreDetail ? (
               <div className="rounded-sm bg-[#fffbeb] border-2 border-[#18181b] px-2.5 py-1.5 text-[11px] grid grid-cols-3 gap-1 text-center font-bold">
-                <span>Base: {breakdown.baseOutfitScore}</span>
-                <span className="text-indigo-800">Theme: +{breakdown.themeMatchScore}</span>
-                <span className="text-purple-800">Set: +{breakdown.setBonusScore}</span>
+                <span>
+                  {t('Base:')} {breakdown.baseOutfitScore}
+                </span>
+                <span className="text-indigo-800">
+                  {t('Theme: +')}
+                  {breakdown.themeMatchScore}
+                </span>
+                <span className="text-purple-800">
+                  {t('Set: +')}
+                  {breakdown.setBonusScore}
+                </span>
               </div>
             ) : null}
 
@@ -630,8 +683,8 @@ export const SceneCloset = ({
               className="pixel-btn font-pixel w-full py-2.5 font-black text-xs sm:text-sm bg-emerald-400 hover:bg-emerald-300 text-[#18181b] cursor-pointer"
             >
               {tryOnItems.length > 0
-                ? '🚶 WEAR OWNED FIT & STEP OUT →'
-                : '🚶 STEP OUT & FARM AURA →'}
+                ? t('🚶 WEAR OWNED FIT & STEP OUT →')
+                : t('🚶 STEP OUT & FARM AURA →')}
             </button>
           </div>
         </div>
@@ -655,7 +708,8 @@ export const SceneCloset = ({
                     : 'bg-white text-slate-700 hover:bg-amber-50'
                 }`}
               >
-                🏠 TỦ ĐỒ ({totalOwnedCount})
+                {t('🏠 MY CLOSET (')}
+                {totalOwnedCount})
               </button>
 
               <button
@@ -672,7 +726,8 @@ export const SceneCloset = ({
                     : 'bg-white text-slate-700 hover:bg-pink-50'
                 }`}
               >
-                🛍️ SHOP THỬ ({totalShopCount})
+                {t('🛍️ SHOP (')}
+                {totalShopCount})
               </button>
             </div>
 
@@ -682,8 +737,12 @@ export const SceneCloset = ({
                 const active = activeSlot === tab.id;
                 const slotCount =
                   rackMode === 'closet'
-                    ? getItemsBySlot(tab.id).filter((i) => unlockedSet.has(i.id)).length
-                    : getItemsBySlot(tab.id).filter((i) => !unlockedSet.has(i.id)).length;
+                    ? getItemsBySlot(tab.id).filter((i) =>
+                        unlockedSet.has(i.id)
+                      ).length
+                    : getItemsBySlot(tab.id).filter(
+                        (i) => !unlockedSet.has(i.id)
+                      ).length;
                 return (
                   <button
                     key={tab.id}
@@ -699,10 +758,12 @@ export const SceneCloset = ({
                         ? 'bg-indigo-600 text-white shadow-[2px_2px_0_#18181b]'
                         : 'bg-white text-[#18181b] hover:bg-amber-100'
                     }`}
-                    title={tab.label}
+                    title={t(tab.label)}
                   >
                     <span>{tab.icon}</span>
-                    <span className="ml-0.5 text-[8px] opacity-85">{slotCount}</span>
+                    <span className="ml-0.5 text-[8px] opacity-85">
+                      {slotCount}
+                    </span>
                   </button>
                 );
               })}
@@ -713,23 +774,31 @@ export const SceneCloset = ({
               <div className="py-10 text-center space-y-2">
                 <p className="font-pixel text-xs font-black text-slate-700">
                   {rackMode === 'shop'
-                    ? '🎉 ALL ITEMS IN THIS SLOT OWNED!'
-                    : 'NO ITEMS IN THIS SLOT YET'}
+                    ? t('🎉 ALL ITEMS IN THIS SLOT OWNED!')
+                    : t('NO ITEMS IN THIS SLOT YET')}
                 </p>
                 <button
                   type="button"
-                  onClick={() => setRackMode(rackMode === 'closet' ? 'shop' : 'closet')}
+                  onClick={() =>
+                    setRackMode(rackMode === 'closet' ? 'shop' : 'closet')
+                  }
                   className="pixel-btn font-pixel px-3 py-1.5 bg-amber-300 text-[#18181b] text-[10px] font-black cursor-pointer"
                 >
-                  {rackMode === 'closet' ? '🛍️ OPEN SHOP TRY-ON' : '🏠 VIEW IN MY CLOSET'}
+                  {rackMode === 'closet'
+                    ? t('🛍️ OPEN SHOP TRY-ON')
+                    : t('🏠 VIEW IN MY CLOSET')}
                 </button>
               </div>
             ) : (
               <div className="grid grid-cols-3 gap-2 max-h-[265px] overflow-y-auto pr-1">
                 {visibleItems.map((item) => {
                   const owned = unlockedSet.has(item.id);
-                  const isEquippedOwned = owned && equipped[activeSlot] === item.id && !activeTryOn[activeSlot];
-                  const isTryingOn = !owned && activeTryOn[activeSlot] === item.id;
+                  const isEquippedOwned =
+                    owned &&
+                    equipped[activeSlot] === item.id &&
+                    !activeTryOn[activeSlot];
+                  const isTryingOn =
+                    !owned && activeTryOn[activeSlot] === item.id;
                   const isSelected = activeInspectItem?.id === item.id;
                   const styleMeta = STYLE_LABELS[item.primaryStyle];
                   const canAfford = profile.coins >= item.price;
@@ -754,7 +823,7 @@ export const SceneCloset = ({
                         <span
                           className="w-2.5 h-2.5 rounded-full border border-[#18181b]"
                           style={{ backgroundColor: styleMeta.badgeColor }}
-                          title={styleMeta.name}
+                          title={t(styleMeta.name)}
                         />
                         <span className="font-pixel text-[9px] font-black text-indigo-900">
                           +{item.baseScore}
@@ -763,8 +832,8 @@ export const SceneCloset = ({
 
                       <div className="w-14 h-16 flex items-center justify-center">
                         <OptionalImg
-                          src={item.assetPath}
-                          alt={item.name}
+                          src={`/assets/wardrobe/${item.id}.png`}
+                          alt={t(item.name)}
                           className="w-full h-full object-contain pixelated"
                           fallback={
                             <span
@@ -789,9 +858,9 @@ export const SceneCloset = ({
                         }`}
                       >
                         {isEquippedOwned
-                          ? '✓ WEARING'
+                          ? t('✓ WEARING')
                           : owned
-                            ? 'WEAR'
+                            ? t('WEAR')
                             : isTryingOn
                               ? `🏷️ ${item.price}C`
                               : `👁️ ${item.price}C`}
@@ -812,7 +881,7 @@ export const SceneCloset = ({
                 }}
                 className="mt-2 w-full py-1 rounded-xs border border-dashed border-[#18181b]/50 bg-pink-50 hover:bg-pink-100 font-pixel text-[9px] font-black text-pink-900 cursor-pointer"
               >
-                + TRY ON {shopSlotItems.length} MORE IN SHOP 🛍️
+                {t('+ TRY ON')} {shopSlotItems.length} {t('MORE IN SHOP 🛍️')}
               </button>
             ) : null}
           </div>
@@ -824,15 +893,21 @@ export const SceneCloset = ({
                 <div className="min-w-0">
                   <div className="flex items-center gap-1">
                     <p className="font-extrabold text-xs text-[#18181b] truncate">
-                      {activeInspectItem.name}
+                      {t(activeInspectItem.name)}
                     </p>
                     <span
                       className="font-pixel px-1.5 py-0.5 rounded-xs text-[8px] font-bold text-white shrink-0"
                       style={{
-                        backgroundColor: STYLE_LABELS[activeInspectItem.primaryStyle].badgeColor,
+                        backgroundColor:
+                          STYLE_LABELS[activeInspectItem.primaryStyle]
+                            .badgeColor,
                       }}
                     >
-                      {STYLE_LABELS[activeInspectItem.primaryStyle].name.split(' ')[0]}
+                      {t(
+                        STYLE_LABELS[activeInspectItem.primaryStyle].name.split(
+                          ' '
+                        )[0]!
+                      )}
                     </span>
                   </div>
                 </div>
@@ -846,7 +921,7 @@ export const SceneCloset = ({
                     }}
                     className="pixel-btn font-pixel px-2 py-1 bg-white hover:bg-amber-100 text-[#18181b] text-[10px] font-black cursor-pointer"
                   >
-                    {showItemDetail ? 'HIDE' : 'ⓘ'}
+                    {showItemDetail ? t('HIDE') : 'ⓘ'}
                   </button>
 
                   {!activeInspectOwned ? (
@@ -856,15 +931,18 @@ export const SceneCloset = ({
                       onClick={() => void handleBuySelected(activeInspectItem)}
                       className="pixel-btn font-pixel px-2.5 py-1 bg-amber-300 hover:bg-amber-200 disabled:opacity-50 text-[#18181b] text-[10px] font-black cursor-pointer"
                     >
-                      🛒 BUY {activeInspectItem.price}C
+                      {t('🛒 BUY')} {activeInspectItem.price}C
                     </button>
-                  ) : equipped[activeSlot] !== activeInspectItem.id || activeTryOn[activeSlot] ? (
+                  ) : equipped[activeSlot] !== activeInspectItem.id ||
+                    activeTryOn[activeSlot] ? (
                     <button
                       type="button"
-                      onClick={() => handleEquipOwnedItem(activeSlot, activeInspectItem)}
+                      onClick={() =>
+                        handleEquipOwnedItem(activeSlot, activeInspectItem)
+                      }
                       className="pixel-btn font-pixel px-2.5 py-1 bg-emerald-400 text-[#18181b] text-[10px] font-black cursor-pointer"
                     >
-                      WEAR
+                      {t('WEAR')}
                     </button>
                   ) : null}
                 </div>
@@ -872,8 +950,8 @@ export const SceneCloset = ({
 
               {showItemDetail ? (
                 <div className="rounded-xs bg-amber-100/90 border border-[#18181b] px-2.5 py-1.5 text-[11px] text-[#18181b]">
-                  <strong>{activeInspectItem.traitLabel}:</strong>{' '}
-                  {activeInspectItem.traitDescription}
+                  <strong>{t(activeInspectItem.traitLabel)}:</strong>{' '}
+                  {t(activeInspectItem.traitDescription)}
                 </div>
               ) : null}
             </div>

@@ -1,3 +1,4 @@
+import { useLanguage, useDocumentLanguage } from './utils/language';
 import './index.css';
 
 import { StrictMode, useState } from 'react';
@@ -19,6 +20,8 @@ import type {
   RunwayResult,
   StreetQuizOutcome,
 } from '../shared/types';
+import { DevMode } from './components/DevMode';
+import { LanguageSwitch } from './components/LanguageSwitch';
 import { OptionalImg } from './components/OptionalImg';
 import { SceneCloset } from './components/SceneCloset';
 import { SceneRunway } from './components/SceneRunway';
@@ -29,6 +32,8 @@ import { isSfxMuted, setSfxMuted, sfx } from './utils/sfx';
 type SceneMode = 'closet' | 'street' | 'runway';
 
 export const App = () => {
+  const { t } = useLanguage();
+  useDocumentLanguage();
   const {
     loading,
     busy,
@@ -44,12 +49,18 @@ export const App = () => {
     saveOutfit,
     completeRun,
     shareRun,
+    reload,
   } = useAuraFit();
 
   const [scene, setScene] = useState<SceneMode>('closet');
   const [practiceIndex, setPracticeIndex] = useState<number | null>(null);
+  const [showDev, setShowDev] = useState(
+    () => new URLSearchParams(window.location.search).get('dev') === '1'
+  );
   const [showGuide, setShowGuide] = useState(false);
-  const [selectedGuideJudge, setSelectedGuideJudge] = useState<string | null>(null);
+  const [selectedGuideJudge, setSelectedGuideJudge] = useState<string | null>(
+    null
+  );
   const [muted, setMuted] = useState<boolean>(() => isSfxMuted());
   const [draftOutfit, setDraftOutfit] = useState<EquippedOutfit | null>(null);
   const [draftGender, setDraftGender] = useState<CharacterGender | null>(null);
@@ -59,12 +70,16 @@ export const App = () => {
   const [streetCoins, setStreetCoins] = useState(0);
   const [runOpponents, setRunOpponents] = useState<RunwayContestant[]>([]);
   const [previewRound1, setPreviewRound1] = useState<RunwayResult | null>(null);
-  const [committedResult, setCommittedResult] = useState<RunwayResult | null>(null);
+  const [committedResult, setCommittedResult] = useState<RunwayResult | null>(
+    null
+  );
 
   const gender: CharacterGender = draftGender ?? profile?.gender ?? 'female';
   const equipped = draftOutfit ?? profile?.equipped ?? DEFAULT_FEMALE_OUTFIT;
   const activeTheme =
-    practiceIndex !== null ? getPracticeThemeByIndex(practiceIndex) : dailyTheme;
+    practiceIndex !== null
+      ? getPracticeThemeByIndex(practiceIndex)
+      : dailyTheme;
 
   const handleToggleMute = () => {
     const next = !muted;
@@ -83,7 +98,10 @@ export const App = () => {
     let nextOutfit = equipped;
     if (nextGender === 'male' && equipped.head === 'head_daily_bob') {
       nextOutfit = { ...equipped, head: 'head_daily_messy' };
-    } else if (nextGender === 'female' && equipped.head === 'head_daily_messy') {
+    } else if (
+      nextGender === 'female' &&
+      equipped.head === 'head_daily_messy'
+    ) {
       nextOutfit = { ...equipped, head: 'head_daily_bob' };
     }
     setDraftOutfit(nextOutfit);
@@ -104,7 +122,14 @@ export const App = () => {
     let coinsEarned = 0;
     let buffs: AuraBuff[] = [];
     for (const q of outcomes) {
-      const res = applyQuizOutcome(auraPts, buffs, equipped, q.topic, q.difficulty, q.correct);
+      const res = applyQuizOutcome(
+        auraPts,
+        buffs,
+        equipped,
+        q.topic,
+        q.difficulty,
+        q.correct
+      );
       auraPts = res.nextAura;
       buffs = res.nextBuffs;
       coinsEarned += res.coinsEarned;
@@ -134,10 +159,16 @@ export const App = () => {
   };
 
   const handleCommitIntervention = async (action: InterventionAction) => {
-    const result = await completeRun(equipped, streetOutcomes, action, gender, practiceIndex);
-    if (result) {
-      setCommittedResult(result);
-    }
+    const result = await completeRun(
+      equipped,
+      streetOutcomes,
+      action,
+      gender,
+      practiceIndex
+    );
+    if (!result) return false;
+    setCommittedResult(result);
+    return true;
   };
 
   const handlePlayAgain = () => {
@@ -154,19 +185,32 @@ export const App = () => {
     return (
       <div className="min-h-screen w-full bg-[#fef3c7] flex items-center justify-center p-6">
         <div className="pixel-panel font-pixel bg-white px-6 py-4 text-sm font-black text-[#18181b] animate-pulse">
-          ✨ OPENING MIRROR STUDIO...
+          {error ? (
+            <>
+              <p>{t(error)}</p>
+              <button
+                className="pixel-btn bg-amber-300 px-2 py-1 mt-2 cursor-pointer"
+                onClick={() => void reload()}
+              >
+                {t('Retry')}
+              </button>
+            </>
+          ) : (
+            t('✨ OPENING MIRROR STUDIO...')
+          )}
         </div>
       </div>
     );
   }
 
   const allJudges = [...JUDGES_COUNCIL, NANA_HALO_JUDGE];
-  const inspectedJudge = allJudges.find((j) => j.id === selectedGuideJudge) ?? allJudges[0]!;
+  const inspectedJudge =
+    allJudges.find((j) => j.id === selectedGuideJudge) ?? allJudges[0]!;
 
   return (
     <div className="min-h-screen w-full bg-[#fef3c7]/55 text-[#18181b] pb-6">
       <header className="sticky top-0 z-30 bg-[#fffbeb] border-b-2 border-[#18181b] px-3 py-1.5 shadow-[0_2px_0_#18181b]">
-        <div className="max-w-4xl mx-auto flex items-center justify-between gap-2">
+        <div className="max-w-4xl mx-auto flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <span className="font-pixel text-sm font-black text-indigo-800 shrink-0">
               ✨ AURAFIT
@@ -201,15 +245,26 @@ export const App = () => {
                 sfx.click();
                 setShowGuide((v) => !v);
               }}
-              title="Quick Guide & Judges"
+              title={t('Quick Guide & Judges')}
               className="pixel-btn px-2 py-0.5 bg-white hover:bg-amber-100 cursor-pointer"
             >
               ?
             </button>
+            <LanguageSwitch />
+            <button
+              type="button"
+              onClick={() => setShowDev((open) => !open)}
+              aria-pressed={showDev}
+              title={t('Dev Mode')}
+              aria-label={t('Dev Mode')}
+              className="pixel-btn px-2 py-0.5 bg-white hover:bg-amber-100 cursor-pointer aria-pressed:bg-amber-300"
+            >
+              DEV
+            </button>
             <button
               type="button"
               onClick={handleToggleMute}
-              title={muted ? 'Unmute' : 'Mute'}
+              title={muted ? t('Unmute') : t('Mute')}
               className="pixel-btn px-2 py-0.5 bg-white hover:bg-amber-100 cursor-pointer"
             >
               {muted ? '🔇' : '🔊'}
@@ -230,7 +285,7 @@ export const App = () => {
           >
             <div className="flex items-center justify-between border-b-2 border-[#18181b] pb-2">
               <h2 className="font-pixel text-xs sm:text-sm font-black text-[#18181b]">
-                📖 QUICK GUIDE &amp; 10 JUDGES
+                {t('📖 QUICK GUIDE & 10 JUDGES')}
               </h2>
               <button
                 type="button"
@@ -243,28 +298,28 @@ export const App = () => {
 
             <div className="grid grid-cols-3 gap-1.5 text-center font-pixel text-[10px] font-black">
               <div className="rounded-xs border border-[#18181b] bg-white p-2">
-                🪞 1. MIRROR
+                {t('🪞 1. MIRROR')}
                 <span className="block font-sans font-semibold text-[10px] text-slate-600 mt-0.5">
-                  Match Styles
+                  {t('Match Styles')}
                 </span>
               </div>
               <div className="rounded-xs border border-[#18181b] bg-white p-2">
-                ⚡ 2. STREET
+                {t('⚡ 2. STREET')}
                 <span className="block font-sans font-semibold text-[10px] text-slate-600 mt-0.5">
-                  3 Quiz Buffs
+                  {t('3 Quiz Buffs')}
                 </span>
               </div>
               <div className="rounded-xs border border-[#18181b] bg-white p-2">
-                🎬 3. CATWALK
+                {t('🎬 3. CATWALK')}
                 <span className="block font-sans font-semibold text-[10px] text-slate-600 mt-0.5">
-                  3 Eliminations
+                  {t('3 Eliminations')}
                 </span>
               </div>
             </div>
 
             <div>
               <p className="font-pixel text-[10px] font-black text-slate-700 mb-1.5">
-                TAP ANY JUDGE TO INSPECT THEIR RULE:
+                {t('TAP ANY JUDGE TO INSPECT THEIR RULE:')}
               </p>
               <div className="grid grid-cols-5 gap-1.5">
                 {allJudges.map((j) => {
@@ -296,12 +351,17 @@ export const App = () => {
 
               <div className="mt-2 rounded-sm border-2 border-[#18181b] bg-white p-2.5 text-xs">
                 <div className="flex items-center justify-between">
-                  <span className="font-black text-[#18181b]">{inspectedJudge.name}</span>
+                  <span className="font-black text-[#18181b]">
+                    {inspectedJudge.name}
+                  </span>
                   <span className="font-pixel text-[9px] text-indigo-700 font-bold">
-                    [{inspectedJudge.stamps.pass}] / [{inspectedJudge.stamps.fail}]
+                    [{t(inspectedJudge.stamps.pass)}] / [
+                    {t(inspectedJudge.stamps.fail)}]
                   </span>
                 </div>
-                <p className="text-[11px] text-slate-700 mt-1">{inspectedJudge.hintText}</p>
+                <p className="text-[11px] text-slate-700 mt-1">
+                  {t(inspectedJudge.hintText)}
+                </p>
               </div>
             </div>
           </div>
@@ -311,8 +371,12 @@ export const App = () => {
       {error ? (
         <div className="max-w-4xl mx-auto px-3 mt-2">
           <div className="pixel-panel-sm flex items-center justify-between bg-rose-100 px-3 py-1.5 text-xs font-bold text-rose-900">
-            <span>⚠️ {error}</span>
-            <button type="button" onClick={clearError} className="font-pixel underline cursor-pointer">
+            <span>⚠️ {t(error)}</span>
+            <button
+              type="button"
+              onClick={clearError}
+              className="font-pixel underline cursor-pointer"
+            >
               ✕
             </button>
           </div>
@@ -320,56 +384,65 @@ export const App = () => {
       ) : null}
 
       <main className="px-3 pt-2.5">
-        {scene === 'closet' ? (
-          <SceneCloset
-            dailyTheme={activeTheme}
-            officialEditionNumber={dailyTheme.editionNumber}
-            practiceIndex={practiceIndex}
-            pulse={pulse}
-            profile={profile}
+        {showDev ? (
+          <DevMode
             equipped={equipped}
             gender={gender}
-            busy={busy}
-            onSelectPracticeIndex={setPracticeIndex}
-            onChangeGender={handleGenderChange}
-            onChangeOutfit={handleOutfitChange}
-            onBuyItem={handleBuyItem}
-            onGoToStreet={() => setScene('street')}
+            onClose={() => setShowDev(false)}
           />
         ) : null}
+        <div hidden={showDev}>
+          {scene === 'closet' ? (
+            <SceneCloset
+              dailyTheme={activeTheme}
+              officialEditionNumber={dailyTheme.editionNumber}
+              practiceIndex={practiceIndex}
+              pulse={pulse}
+              profile={profile}
+              equipped={equipped}
+              gender={gender}
+              busy={busy}
+              onSelectPracticeIndex={setPracticeIndex}
+              onChangeGender={handleGenderChange}
+              onChangeOutfit={handleOutfitChange}
+              onBuyItem={handleBuyItem}
+              onGoToStreet={() => setScene('street')}
+            />
+          ) : null}
 
-        {scene === 'street' ? (
-          <SceneStreet
-            equipped={equipped}
-            gender={gender}
-            dateSeedOffset={activeTheme.editionNumber + profile.runsToday * 7}
-            onCompleteStreet={handleCompleteStreet}
-            onBackHome={() => setScene('closet')}
-          />
-        ) : null}
+          {scene === 'street' ? (
+            <SceneStreet
+              equipped={equipped}
+              gender={gender}
+              dateSeedOffset={activeTheme.editionNumber + profile.runsToday * 7}
+              onCompleteStreet={handleCompleteStreet}
+              onBackHome={() => setScene('closet')}
+            />
+          ) : null}
 
-        {scene === 'runway' && previewRound1 ? (
-          <SceneRunway
-            equipped={equipped}
-            gender={gender}
-            buffs={runBuffs}
-            opponents={runOpponents}
-            dailyTheme={activeTheme}
-            isPractice={practiceIndex !== null}
-            subredditName={subredditName}
-            pulse={pulse}
-            activeFlair={profile.activeFlair ?? null}
-            previewRound1={previewRound1}
-            committedResult={committedResult}
-            availableCoinsForBribe={profile.coins + streetCoins}
-            currentAura={runAura}
-            leaderboard={leaderboard}
-            busy={busy}
-            onCommitIntervention={handleCommitIntervention}
-            onShare={shareRun}
-            onPlayAgain={handlePlayAgain}
-          />
-        ) : null}
+          {scene === 'runway' && previewRound1 ? (
+            <SceneRunway
+              equipped={equipped}
+              gender={gender}
+              buffs={runBuffs}
+              opponents={runOpponents}
+              dailyTheme={activeTheme}
+              isPractice={practiceIndex !== null}
+              subredditName={subredditName}
+              pulse={pulse}
+              activeFlair={profile.activeFlair ?? null}
+              previewRound1={previewRound1}
+              committedResult={committedResult}
+              availableCoinsForBribe={profile.coins + streetCoins}
+              currentAura={runAura}
+              leaderboard={leaderboard}
+              busy={busy}
+              onCommitIntervention={handleCommitIntervention}
+              onShare={shareRun}
+              onPlayAgain={handlePlayAgain}
+            />
+          ) : null}
+        </div>
       </main>
     </div>
   );

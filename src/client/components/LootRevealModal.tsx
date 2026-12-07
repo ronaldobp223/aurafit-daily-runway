@@ -1,3 +1,4 @@
+import { useLanguage } from '../utils/language';
 import { useEffect, useState } from 'react';
 import { STYLE_LABELS } from '../../shared/fashionCatalog';
 import type { FashionItem } from '../../shared/types';
@@ -10,7 +11,12 @@ type LootRevealModalProps = {
   onClose: () => void;
 };
 
-export const LootRevealModal = ({ item, subtitle = 'NEW PIECE ACQUIRED!', onClose }: LootRevealModalProps) => {
+export const LootRevealModal = ({
+  item,
+  subtitle = 'NEW PIECE ACQUIRED!',
+  onClose,
+}: LootRevealModalProps) => {
+  const { t } = useLanguage();
   const [traitOpenForId, setTraitOpenForId] = useState<string | null>(null);
   const showTrait = Boolean(item && traitOpenForId === item.id);
 
@@ -55,17 +61,23 @@ export const LootRevealModal = ({ item, subtitle = 'NEW PIECE ACQUIRED!', onClos
             <span
               key={idx}
               className="absolute top-2 w-2.5 h-2.5 border border-[#18181b] animate-confetti-drop"
-              style={{ left: c.left, backgroundColor: c.color, animationDelay: c.delay }}
+              style={{
+                left: c.left,
+                backgroundColor: c.color,
+                animationDelay: c.delay,
+              }}
             />
           ))}
         </div>
 
         <span
           className={`relative z-10 font-pixel px-2.5 py-0.5 rounded-xs border-2 border-[#18181b] text-[10px] font-black shadow-[2px_2px_0_#000] ${
-            isRare ? 'bg-amber-300 text-[#18181b]' : 'bg-emerald-300 text-[#18181b]'
+            isRare
+              ? 'bg-amber-300 text-[#18181b]'
+              : 'bg-emerald-300 text-[#18181b]'
           }`}
         >
-          {isRare ? '★ RARE DROP ★' : `✨ ${subtitle}`}
+          {isRare ? t('★ RARE DROP ★') : `✨ ${t(subtitle)}`}
         </span>
 
         {/* Chest Pedestal + Bouncing Arcing Item Sprite */}
@@ -74,13 +86,39 @@ export const LootRevealModal = ({ item, subtitle = 'NEW PIECE ACQUIRED!', onClos
           <div className="absolute bottom-0 w-32 h-32 animate-loot-chest">
             <OptionalImg
               src="/assets/vfx/loot_chest_pedestal.png"
-              alt="Gift Trunk"
+              alt={t('Gift Trunk')}
               className="w-full h-full object-contain pixelated drop-shadow-[0_4px_0_#090d16]"
               fallback={
                 <svg viewBox="0 0 120 90" className="w-full h-full">
-                  <rect x="18" y="42" width="84" height="38" rx="4" fill="#6d28d9" stroke="#18181b" strokeWidth="4" />
-                  <rect x="14" y="24" width="92" height="20" rx="4" fill="#eab308" stroke="#18181b" strokeWidth="4" />
-                  <rect x="52" y="34" width="16" height="18" fill="#fef08a" stroke="#18181b" strokeWidth="3" />
+                  <rect
+                    x="18"
+                    y="42"
+                    width="84"
+                    height="38"
+                    rx="4"
+                    fill="#6d28d9"
+                    stroke="#18181b"
+                    strokeWidth="4"
+                  />
+                  <rect
+                    x="14"
+                    y="24"
+                    width="92"
+                    height="20"
+                    rx="4"
+                    fill="#eab308"
+                    stroke="#18181b"
+                    strokeWidth="4"
+                  />
+                  <rect
+                    x="52"
+                    y="34"
+                    width="16"
+                    height="18"
+                    fill="#fef08a"
+                    stroke="#18181b"
+                    strokeWidth="3"
+                  />
                 </svg>
               }
             />
@@ -91,7 +129,7 @@ export const LootRevealModal = ({ item, subtitle = 'NEW PIECE ACQUIRED!', onClos
             <div className="w-full h-full animate-pixel-float">
               <OptionalImg
                 src={item.assetPath}
-                alt={item.name}
+                alt={t(item.name)}
                 className="w-full h-full object-contain pixelated drop-shadow-[0_0_12px_rgba(250,204,21,0.9)]"
                 fallback={
                   <div
@@ -104,7 +142,9 @@ export const LootRevealModal = ({ item, subtitle = 'NEW PIECE ACQUIRED!', onClos
           </div>
         </div>
 
-        <h3 className="relative z-10 text-base font-black text-white leading-tight">{item.name}</h3>
+        <h3 className="relative z-10 text-base font-black text-white leading-tight">
+          {t(item.name)}
+        </h3>
 
         {/* Minimal Stat Pills + Optional Tap-for-Detail */}
         <div className="relative z-10 mt-1.5 flex items-center justify-center gap-1.5">
@@ -112,10 +152,10 @@ export const LootRevealModal = ({ item, subtitle = 'NEW PIECE ACQUIRED!', onClos
             className="font-pixel px-2 py-0.5 rounded-xs border border-[#18181b] text-[10px] font-bold text-white"
             style={{ backgroundColor: styleMeta.badgeColor }}
           >
-            {styleMeta.name}
+            {t(styleMeta.name)}
           </span>
           <span className="font-pixel px-2 py-0.5 rounded-xs border border-amber-300 bg-[#0f172a] text-amber-300 text-[10px] font-black">
-            +{item.baseScore} PTS
+            +{item.baseScore} {t('PTS')}
           </span>
           <button
             type="button"
@@ -131,7 +171,8 @@ export const LootRevealModal = ({ item, subtitle = 'NEW PIECE ACQUIRED!', onClos
 
         {showTrait ? (
           <div className="relative z-10 mt-2 w-full rounded-sm border border-amber-300/60 bg-[#090d16]/90 px-2.5 py-1.5 text-[11px] text-amber-100">
-            <strong className="text-amber-300">{item.traitLabel}:</strong> {item.traitDescription}
+            <strong className="text-amber-300">{t(item.traitLabel)}:</strong>{' '}
+            {t(item.traitDescription)}
           </div>
         ) : null}
 
@@ -143,7 +184,7 @@ export const LootRevealModal = ({ item, subtitle = 'NEW PIECE ACQUIRED!', onClos
           }}
           className="relative z-10 pixel-btn font-pixel mt-3.5 w-full py-2.5 bg-amber-300 hover:bg-amber-200 text-[#18181b] text-xs font-black cursor-pointer"
         >
-          ✨ AWESOME!
+          {t('✨ AWESOME!')}
         </button>
       </div>
     </div>

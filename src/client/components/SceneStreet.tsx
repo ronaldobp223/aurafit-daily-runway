@@ -1,7 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useLanguage } from '../utils/language';
+import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { STREET_NPCS, applyQuizOutcome } from '../../shared/gameEngine';
-import { DIFFICULTY_META, QUIZ_TOPIC_META, pickQuestion } from '../../shared/quizBank';
+import {
+  DIFFICULTY_META,
+  QUIZ_TOPIC_META,
+  pickQuestion,
+} from '../../shared/quizBank';
 import type {
   AuraBuff,
   CharacterGender,
@@ -11,6 +16,7 @@ import type {
   QuizTopic,
   StreetQuizOutcome,
 } from '../../shared/types';
+import { QUIZ_VI } from '../utils/quizVi';
 import { sfx } from '../utils/sfx';
 import { Avatar2D } from './Avatar2D';
 import { OptionalImg } from './OptionalImg';
@@ -44,15 +50,19 @@ export const SceneStreet = ({
   onCompleteStreet,
   onBackHome,
 }: SceneStreetProps) => {
+  const { lang, t } = useLanguage();
   const [npcIndex, setNpcIndex] = useState(0);
   const [phase, setPhase] = useState<StepPhase>('walking');
   const [selectedTopic, setSelectedTopic] = useState<QuizTopic>('culture');
   const [selectedDiff, setSelectedDiff] = useState<QuizDifficulty>('medium');
   const [showTopicInfo, setShowTopicInfo] = useState(false);
   const [showFunFact, setShowFunFact] = useState(false);
-  const [activeQuestion, setActiveQuestion] = useState<QuizQuestion | null>(null);
+  const [activeQuestion, setActiveQuestion] = useState<QuizQuestion | null>(
+    null
+  );
   const [chosenOptIdx, setChosenOptIdx] = useState<number | null>(null);
   const [timeLeft, setTimeLeft] = useState(12);
+  const lockedAnswer = useRef(false);
   const [usedIds, setUsedIds] = useState<string[]>([]);
   const [aura, setAura] = useState(0);
   const [streetCoins, setStreetCoins] = useState(0);
@@ -65,10 +75,13 @@ export const SceneStreet = ({
     coinsEarned: number;
     buffLabel: string | null;
     buffColor: string;
-    funFact: string;
   } | null>(null);
 
   const currentNpc = STREET_NPCS[npcIndex] ?? STREET_NPCS[0]!;
+  const questionText =
+    activeQuestion && lang === 'vi'
+      ? (QUIZ_VI[activeQuestion.id] ?? activeQuestion)
+      : activeQuestion;
   const isWalking = phase === 'walking';
 
   useEffect(() => {
@@ -80,8 +93,10 @@ export const SceneStreet = ({
   }, [phase, npcIndex]);
 
   const submitAnswer = (chosenIdx: number | null) => {
-    if (!activeQuestion || phase !== 'answering') return;
-    setChosenOptIdx(chosenIdx);
+    if (!activeQuestion || phase !== 'answering' || lockedAnswer.current)
+      return;
+    lockedAnswer.current = true;
+    setChosenOptIdx(chosenIdx ?? -1);
     setShowFunFact(false);
 
     const isCorrect = chosenIdx === activeQuestion.correctIndex;
@@ -96,11 +111,7 @@ export const SceneStreet = ({
 
     if (isCorrect) {
       sfx.correct();
-      setTimeout(() => sfx.powerUp(), 100);
-      setTimeout(() => sfx.coins(), 220);
-      if (currentNpc.id === 'npc_photographer') {
-        setTimeout(() => sfx.shutter(), 280);
-      }
+
       setEmpowerTick((t) => t + 1);
     } else {
       sfx.wrong();
@@ -128,12 +139,17 @@ export const SceneStreet = ({
       coinsEarned: res.coinsEarned,
       buffLabel: res.grantedBuff ? res.grantedBuff.label : null,
       buffColor: QUIZ_TOPIC_META[selectedTopic].vfxColor,
-      funFact: activeQuestion.funFact,
     });
-    setTimeout(() => {
+  };
+
+  useEffect(() => {
+    if (phase !== 'answering' || chosenOptIdx === null) return;
+    const timer = window.setTimeout(() => {
+      if (lastFeedback?.correct) sfx.powerUp();
       setPhase('feedback');
     }, 340);
-  };
+    return () => window.clearTimeout(timer);
+  }, [phase, chosenOptIdx, lastFeedback?.correct]);
 
   useEffect(() => {
     if (phase !== 'answering' || chosenOptIdx !== null) return;
@@ -149,9 +165,15 @@ export const SceneStreet = ({
 
   const handleStartQuiz = () => {
     sfx.click();
-    const q = pickQuestion(selectedTopic, selectedDiff, usedIds, dateSeedOffset + npcIndex);
+    const q = pickQuestion(
+      selectedTopic,
+      selectedDiff,
+      usedIds,
+      dateSeedOffset + npcIndex
+    );
     setUsedIds((prev) => [...prev, q.id]);
     setActiveQuestion(q);
+    lockedAnswer.current = false;
     setChosenOptIdx(null);
     setTimeLeft(DIFFICULTY_META[selectedDiff].timerSec);
     setPhase('answering');
@@ -180,10 +202,10 @@ export const SceneStreet = ({
             onClick={onBackHome}
             className="pixel-btn font-pixel px-2 py-0.5 bg-white hover:bg-amber-100 font-black text-[#18181b] text-[10px] cursor-pointer"
           >
-            ← MIRROR
+            {t('← MIRROR')}
           </button>
           <span className="font-pixel font-black text-[#18181b]">
-            STOP {npcIndex + 1}/{STREET_NPCS.length}
+            {t('STOP')} {npcIndex + 1}/{STREET_NPCS.length}
           </span>
         </div>
         <div className="flex items-center gap-2.5 font-pixel font-black">
@@ -194,9 +216,10 @@ export const SceneStreet = ({
 
       {/* 2D Parallax Pixel Street Stage + Flying Aura Orbs Infusing Clothes */}
       <div
-        key={phase === 'feedback' && lastFeedback && !lastFeedback.correct ? `shake-${outcomes.length}` : 'stage'}
         className={`pixel-panel relative overflow-hidden h-58 sm:h-66 bg-sky-200 ${
-          phase === 'feedback' && lastFeedback && !lastFeedback.correct ? 'animate-quiz-shake' : ''
+          phase === 'feedback' && lastFeedback && !lastFeedback.correct
+            ? 'animate-quiz-shake'
+            : ''
         }`}
       >
         {/* Correct Answer Camera Strobe Flash */}
@@ -208,15 +231,19 @@ export const SceneStreet = ({
         ) : null}
 
         <div
-          className={`absolute inset-0 flex w-[400%] pointer-events-none ${
-            isWalking ? 'animate-parallax' : ''
-          }`}
+          className={`street-panorama absolute inset-0 flex w-[400%] pointer-events-none ${isWalking ? 'is-walking' : ''}`}
+          style={
+            {
+              '--street-from': `${-6 * npcIndex}%`,
+              '--street-to': `${-6 * (npcIndex + 1)}%`,
+            } as CSSProperties
+          }
         >
           {[false, true, false, true].map((mirrored, dup) => (
             <div key={dup} className="w-1/4 h-full relative">
               <OptionalImg
                 src="/assets/backgrounds/street_bg.png"
-                alt="Street Background"
+                alt={t('Street Background')}
                 className={`w-full h-full object-cover object-bottom pixelated ${
                   mirrored ? '-scale-x-100' : ''
                 }`}
@@ -230,7 +257,10 @@ export const SceneStreet = ({
         <div className="absolute bottom-2 left-5 sm:left-14 z-20 flex flex-col items-center">
           {/* 5 Energy Orbs Flying Into Character's Clothes on Correct Answer */}
           {empowerTick > 0 && lastFeedback?.correct ? (
-            <div key={`orbs-${empowerTick}`} className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center">
+            <div
+              key={`orbs-${empowerTick}`}
+              className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center"
+            >
               {[-60, -28, 0, 32, 68].map((offsetX, idx) => (
                 <span
                   key={idx}
@@ -257,8 +287,8 @@ export const SceneStreet = ({
               }`}
             >
               {lastFeedback.correct
-                ? `⚡ OUTFIT CHARGED! +${lastFeedback.auraDelta}✨`
-                : `💦 SLIP! ${lastFeedback.auraDelta}✨`}
+                ? `${t('⚡ OUTFIT CHARGED!')} +${lastFeedback.auraDelta}✨`
+                : `${t('💦 SLIP!')} ${lastFeedback.auraDelta}✨`}
             </span>
           ) : null}
 
@@ -281,7 +311,7 @@ export const SceneStreet = ({
               className="font-pixel px-2 py-0.5 rounded-xs border-2 border-[#18181b] text-[10px] font-black text-white shadow-[2px_2px_0_#18181b]"
               style={{ backgroundColor: b.vfxColor }}
             >
-              ✨ {b.label} L{b.level}
+              ✨ {t(b.label)} L{b.level}
             </span>
           ))}
         </div>
@@ -295,13 +325,13 @@ export const SceneStreet = ({
             <OptionalImg
               src={currentNpc.assetPath}
               alt={currentNpc.name}
-              className="w-28 h-36 sm:w-32 sm:h-40 object-contain object-bottom pixelated avatar-3d-pop"
+              className="w-28 h-36 sm:w-32 sm:h-40 object-contain object-bottom pixelated avatar-depth"
               fallback={<span className="text-4xl">🎤</span>}
             />
           </div>
         ) : (
           <div className="font-pixel absolute bottom-4 right-5 z-20 px-3 py-1 rounded-sm bg-[#fffbeb] border-2 border-[#18181b] text-[11px] font-black text-[#18181b] shadow-[2px_2px_0_#18181b]">
-            🚶 STRUTTING...
+            {t('🚶 STRUTTING...')}
           </div>
         )}
       </div>
@@ -312,7 +342,7 @@ export const SceneStreet = ({
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
               <span className="font-pixel text-[11px] font-black text-[#18181b]">
-                1. PICK AURA BUFF
+                {t('1. PICK AURA BUFF')}
               </span>
               <button
                 type="button"
@@ -322,27 +352,30 @@ export const SceneStreet = ({
                 }}
                 className="font-pixel text-[10px] px-2 py-0.5 rounded-xs border border-[#18181b] bg-[#fffbeb] font-black cursor-pointer"
               >
-                <span style={{ color: topicMeta.vfxColor }}>● {topicMeta.buffLabel}</span> ⓘ
+                <span style={{ color: topicMeta.vfxColor }}>
+                  ● {t(topicMeta.buffLabel)}
+                </span>{' '}
+                ⓘ
               </button>
             </div>
 
             {showTopicInfo ? (
               <p className="rounded-xs bg-amber-50 border border-[#18181b] px-2.5 py-1 text-[11px] font-semibold text-slate-700">
-                {topicMeta.summary}
+                {t(topicMeta.summary)}
               </p>
             ) : null}
 
             <div className="grid grid-cols-4 sm:grid-cols-7 gap-1.5">
-              {TOPIC_ICONS.map((t) => {
-                const active = selectedTopic === t.id;
-                const meta = QUIZ_TOPIC_META[t.id];
+              {TOPIC_ICONS.map((topic) => {
+                const active = selectedTopic === topic.id;
+                const meta = QUIZ_TOPIC_META[topic.id];
                 return (
                   <button
-                    key={t.id}
+                    key={topic.id}
                     type="button"
                     onClick={() => {
                       sfx.click();
-                      setSelectedTopic(t.id);
+                      setSelectedTopic(topic.id);
                     }}
                     className={`rounded-sm border-2 border-[#18181b] py-2 px-1 text-center cursor-pointer transition ${
                       active
@@ -350,8 +383,10 @@ export const SceneStreet = ({
                         : 'bg-[#fffbeb] hover:bg-amber-100 text-[#18181b]'
                     }`}
                   >
-                    <div className="text-base leading-none">{t.icon}</div>
-                    <div className="font-pixel text-[10px] font-black mt-1">{t.short}</div>
+                    <div className="text-base leading-none">{topic.icon}</div>
+                    <div className="font-pixel text-[10px] font-black mt-1">
+                      {t(topic.short)}
+                    </div>
                     <div
                       className="mx-auto mt-1 w-4 h-1 rounded-full"
                       style={{ backgroundColor: meta.vfxColor }}
@@ -364,7 +399,7 @@ export const SceneStreet = ({
 
           <div className="space-y-1.5">
             <span className="font-pixel text-[11px] font-black text-[#18181b]">
-              2. RISK TIER
+              {t('2. RISK TIER')}
             </span>
             <div className="grid grid-cols-3 gap-2">
               {DIFFS.map((d) => {
@@ -384,7 +419,9 @@ export const SceneStreet = ({
                         : 'bg-white hover:bg-purple-50 text-[#18181b]'
                     }`}
                   >
-                    <span className="font-pixel text-xs font-black block">{dm.label}</span>
+                    <span className="font-pixel text-xs font-black block">
+                      {t(dm.label)}
+                    </span>
                     <span className="font-pixel text-[10px] font-bold opacity-90">
                       +{dm.auraWin}✨ +{dm.coinsWin}C
                     </span>
@@ -399,17 +436,19 @@ export const SceneStreet = ({
             onClick={handleStartQuiz}
             className="pixel-btn font-pixel w-full py-2.5 font-black text-xs sm:text-sm bg-emerald-400 hover:bg-emerald-300 text-[#18181b] cursor-pointer"
           >
-            ⚡ START ({DIFFICULTY_META[selectedDiff].timerSec}S) →
+            {t('⚡ START (')}
+            {DIFFICULTY_META[selectedDiff].timerSec}S) →
           </button>
         </div>
       ) : null}
 
       {/* Answering Phase with Immediate Color Lock-in */}
-      {phase === 'answering' && activeQuestion ? (
+      {phase === 'answering' && activeQuestion && questionText ? (
         <div className="pixel-panel bg-white p-4 space-y-3">
           <div className="flex items-center justify-between text-xs font-bold">
             <span className="font-pixel px-2 py-0.5 rounded-xs border-2 border-[#18181b] bg-indigo-100 text-[#18181b] text-[10px]">
-              {topicMeta.buffLabel} • {DIFFICULTY_META[selectedDiff].label}
+              {t(topicMeta.buffLabel)} •{' '}
+              {t(DIFFICULTY_META[selectedDiff].label)}
             </span>
             <span
               className={`font-pixel px-2.5 py-0.5 rounded-xs border-2 border-[#18181b] font-black text-xs ${
@@ -423,11 +462,11 @@ export const SceneStreet = ({
           </div>
 
           <p className="text-sm sm:text-base font-extrabold text-[#18181b] leading-snug">
-            {activeQuestion.prompt}
+            {questionText.prompt}
           </p>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            {activeQuestion.options.map((opt, idx) => {
+            {questionText.options.map((opt, idx) => {
               const isPicked = chosenOptIdx === idx;
               const isAnswer = activeQuestion.correctIndex === idx;
               const locked = chosenOptIdx !== null;
@@ -441,7 +480,7 @@ export const SceneStreet = ({
 
               return (
                 <button
-                  key={opt}
+                  key={idx}
                   type="button"
                   disabled={locked}
                   onClick={() => submitAnswer(idx)}
@@ -468,14 +507,16 @@ export const SceneStreet = ({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <span className="font-pixel text-sm font-black text-[#18181b]">
-                {lastFeedback.correct ? '⚡ OUTFIT EMPOWERED!' : '💨 MISSED!'}
+                {lastFeedback.correct
+                  ? t('⚡ OUTFIT EMPOWERED!')
+                  : t('💨 MISSED!')}
               </span>
               {lastFeedback.buffLabel ? (
                 <span
                   className="font-pixel px-2 py-0.5 rounded-xs border border-[#18181b] text-[10px] font-black text-white"
                   style={{ backgroundColor: lastFeedback.buffColor }}
                 >
-                  +{lastFeedback.buffLabel}
+                  +{t(lastFeedback.buffLabel)}
                 </span>
               ) : null}
             </div>
@@ -494,7 +535,7 @@ export const SceneStreet = ({
                   setShowFunFact((v) => !v);
                 }}
                 className="pixel-btn font-pixel px-2 py-0.5 bg-white text-[#18181b] text-[10px] font-black cursor-pointer"
-                title="Read Trivia Note"
+                title={t('Read Trivia Note')}
               >
                 💡 ⓘ
               </button>
@@ -503,7 +544,7 @@ export const SceneStreet = ({
 
           {showFunFact ? (
             <p className="rounded-xs bg-white/85 border border-[#18181b] px-2.5 py-1.5 text-xs font-medium text-slate-800">
-              💡 {lastFeedback.funFact}
+              💡 {questionText?.funFact}
             </p>
           ) : null}
 
@@ -513,8 +554,8 @@ export const SceneStreet = ({
             className="pixel-btn font-pixel w-full py-2.5 font-black text-xs sm:text-sm bg-[#18181b] hover:bg-slate-800 text-amber-300 cursor-pointer"
           >
             {npcIndex + 1 < STREET_NPCS.length
-              ? `NEXT STOP (${npcIndex + 2}/${STREET_NPCS.length}) →`
-              : '🎬 ENTER LIVE CATWALK SHOW →'}
+              ? `${t('NEXT STOP')} (${npcIndex + 2}/${STREET_NPCS.length}) →`
+              : t('🎬 ENTER LIVE CATWALK SHOW →')}
           </button>
         </div>
       ) : null}

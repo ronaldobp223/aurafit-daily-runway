@@ -1,3 +1,4 @@
+import { useLanguage } from '../utils/language';
 import { useEffect, useState } from 'react';
 import { COFFEE_FEE_COST } from '../../shared/gameEngine';
 import type {
@@ -16,6 +17,7 @@ import { sfx } from '../utils/sfx';
 import { Avatar2D } from './Avatar2D';
 import { LootRevealModal } from './LootRevealModal';
 import { OptionalImg } from './OptionalImg';
+import { RunwayPerformance } from './RunwayPerformance';
 
 type SceneRunwayProps = {
   equipped: EquippedOutfit;
@@ -33,9 +35,15 @@ type SceneRunwayProps = {
   currentAura: number;
   leaderboard: LeaderboardEntry[];
   busy: boolean;
-  onCommitIntervention: (action: InterventionAction) => Promise<void>;
+  onCommitIntervention: (action: InterventionAction) => Promise<boolean>;
   onShare: (shareText: string, note?: string) => Promise<string>;
   onPlayAgain: () => void;
+};
+
+const translateVerdict = (line: string, t: (text: string) => string) => {
+  const memo = line.match(/ \[([^\]]+)\]$/);
+  if (!memo) return t(line);
+  return `${t(line.slice(0, memo.index))} [${t(memo[1]!)}]`;
 };
 
 type FinaleTab = 'summary' | 'ranks' | 'share';
@@ -60,6 +68,7 @@ export const SceneRunway = ({
   onShare,
   onPlayAgain,
 }: SceneRunwayProps) => {
+  const { t } = useLanguage();
   const [visibleRoundIdx, setVisibleRoundIdx] = useState(0);
   const [walkKey, setWalkKey] = useState(0);
   const [posedSeqKey, setPosedSeqKey] = useState<string | null>(null);
@@ -75,33 +84,31 @@ export const SceneRunway = ({
   const activeResult = committedResult ?? previewRound1;
   const awaitingIntervention = committedResult === null;
   const currentRound = activeResult.rounds[visibleRoundIdx]!;
-  const isFinalReveal = !awaitingIntervention && visibleRoundIdx === 2;
+  const seqKey = `${visibleRoundIdx}-${walkKey}-${awaitingIntervention ? 'p' : 'c'}`;
+  const performanceDone = posedSeqKey === seqKey;
+  const isFinalReveal =
+    performanceDone && !awaitingIntervention && visibleRoundIdx === 2;
   const playerRow = currentRound.standings.find((s) => s.isPlayer);
   const round2Judge = dailyTheme.judges[1];
   const playerPassedRound = playerRow ? playerRow.judgeDelta >= 0 : true;
-  const seqKey = `${visibleRoundIdx}-${walkKey}-${awaitingIntervention ? 'p' : 'c'}`;
-  const catwalkPhase: 'strut' | 'pose' = posedSeqKey === seqKey ? 'pose' : 'strut';
-
   // Pick 2 background rival models from current round survivors to stage in 2.5D depth
   const rivalIds = currentRound.standings
     .filter((s) => !s.isPlayer && !s.eliminated)
     .slice(0, 2)
     .map((s) => s.contestantId);
-  const stageRivals = opponents.filter((o) => rivalIds.includes(o.id)).slice(0, 2);
+  const stageRivals = opponents
+    .filter((o) => rivalIds.includes(o.id))
+    .slice(0, 2);
 
-  // Live Catwalk Entrance -> Front-Stage Supermodel Pose Choreography per Round
-  useEffect(() => {
-    const poseTimer = setTimeout(() => {
-      setPosedSeqKey(seqKey);
-      sfx.shutter();
-      if (committedResult && visibleRoundIdx === 2) {
-        sfx.fanfare();
-      } else {
-        sfx.stamp(playerPassedRound);
-      }
-    }, 2250);
-    return () => clearTimeout(poseTimer);
-  }, [seqKey, committedResult, visibleRoundIdx, playerPassedRound]);
+  const handlePerformanceFinish = () => {
+    setPosedSeqKey(seqKey);
+    sfx.shutter();
+    if (committedResult && visibleRoundIdx === 2) {
+      sfx.fanfare();
+    } else {
+      sfx.stamp(playerPassedRound);
+    }
+  };
 
   // Trigger Loot Chest Modal automatically when reaching Round 3 with a Wardrobe Drop
   useEffect(() => {
@@ -109,7 +116,7 @@ export const SceneRunway = ({
       const t = setTimeout(() => {
         setLootDrop(committedResult.droppedItem);
         setLootShownForResult(true);
-      }, 2500);
+      }, 650);
       return () => clearTimeout(t);
     }
   }, [isFinalReveal, committedResult, lootShownForResult]);
@@ -117,8 +124,7 @@ export const SceneRunway = ({
   const handleChooseAction = async (action: InterventionAction) => {
     sfx.click();
     setShowJudgeQuote(false);
-    await onCommitIntervention(action);
-    setVisibleRoundIdx(1);
+    if (await onCommitIntervention(action)) setVisibleRoundIdx(1);
   };
 
   const handleShareClick = async () => {
@@ -129,7 +135,7 @@ export const SceneRunway = ({
       const msg = await onShare(committedResult.shareText, note);
       setShareStatus(msg);
     } catch (err) {
-      setShareError(err instanceof Error ? err.message : 'Share failed');
+      setShareError(err instanceof Error ? err.message : t('Share failed'));
     }
   };
 
@@ -137,7 +143,7 @@ export const SceneRunway = ({
     <div className="flex flex-col gap-2.5 w-full max-w-4xl mx-auto">
       <LootRevealModal
         item={lootDrop}
-        subtitle="RUNWAY PRIZE DROP!"
+        subtitle={t('RUNWAY PRIZE DROP!')}
         onClose={() => setLootDrop(null)}
       />
 
@@ -146,7 +152,7 @@ export const SceneRunway = ({
         {/* Perspective Catwalk T-Stage Background */}
         <OptionalImg
           src="/assets/backgrounds/runway_catwalk_persp.png"
-          alt="Perspective Fashion Catwalk"
+          alt={t('Perspective Fashion Catwalk')}
           className="absolute inset-0 w-full h-full object-cover object-center pointer-events-none pixelated"
           fallback={null}
         />
@@ -178,7 +184,8 @@ export const SceneRunway = ({
         {/* Pixel Confetti Shower on Top-3 Finish or Secret Nana Halo */}
         {isFinalReveal &&
         committedResult &&
-        (committedResult.finalRank <= 3 || committedResult.nanaHaloTriggered) ? (
+        (committedResult.finalRank <= 3 ||
+          committedResult.nanaHaloTriggered) ? (
           <div className="pointer-events-none absolute inset-0 overflow-hidden z-30">
             {[
               { left: '10%', color: '#facc15', delay: '0ms' },
@@ -192,7 +199,11 @@ export const SceneRunway = ({
               <span
                 key={idx}
                 className="absolute top-0 w-2.5 h-2.5 border border-[#18181b] animate-confetti-drop"
-                style={{ left: c.left, backgroundColor: c.color, animationDelay: c.delay }}
+                style={{
+                  left: c.left,
+                  backgroundColor: c.color,
+                  animationDelay: c.delay,
+                }}
               />
             ))}
           </div>
@@ -221,7 +232,7 @@ export const SceneRunway = ({
             ))
           ) : (
             <span className="font-pixel px-2.5 py-0.5 rounded-xs border border-amber-300 bg-[#090d16]/90 text-amber-300 text-[10px] font-black">
-              ROUND 1 (11→7)
+              {t('ROUND 1 (11→7)')}
             </span>
           )}
           <button
@@ -230,134 +241,140 @@ export const SceneRunway = ({
               sfx.click();
               setWalkKey((k) => k + 1);
             }}
-            title="Replay Live Catwalk Walk & Pose"
+            title={t('Replay Live Catwalk Walk & Pose')}
             className="pixel-btn font-pixel px-2 py-0.5 bg-white/15 hover:bg-white/25 text-white text-[10px] font-black cursor-pointer"
           >
-            ▶ WALK
+            {t('▶ REPLAY')}
           </button>
         </div>
 
         {/* Secret Nana Halo Coup Pill */}
-        {!awaitingIntervention && committedResult?.nanaHaloTriggered && visibleRoundIdx === 2 ? (
+        {!awaitingIntervention &&
+        committedResult?.nanaHaloTriggered &&
+        visibleRoundIdx === 2 ? (
           <div className="absolute top-2.5 right-2.5 z-30 pixel-memo px-2.5 py-1 text-[10px] font-pixel font-black text-amber-900">
-            🕊️ NANA HALO MIRACLE!
+            {t('🕊️ NANA HALO MIRACLE!')}
           </div>
         ) : null}
 
         {/* 2 Background Rival Models Posing in 2.5D Depth on Stage Wings */}
         {stageRivals[0] ? (
-          <div className="pointer-events-none absolute top-[24%] left-[19%] sm:left-[26%] z-10 scale-[0.54] opacity-75 brightness-75">
+          <div className="pointer-events-none absolute top-[35%] left-[15%] sm:left-[23%] -translate-x-1/2 z-10 scale-[0.82] opacity-75 brightness-75">
             <Avatar2D
               equipped={stageRivals[0].equipped}
               gender={stageRivals[0].gender}
               mode="catwalk_pose"
-              size="md"
+              size="sm"
             />
           </div>
         ) : null}
         {stageRivals[1] ? (
-          <div className="pointer-events-none absolute top-[24%] right-[19%] sm:right-[26%] z-10 scale-[0.54] opacity-75 brightness-75">
+          <div className="pointer-events-none absolute top-[35%] right-[15%] sm:right-[23%] translate-x-1/2 z-10 scale-[0.82] opacity-75 brightness-75">
             <Avatar2D
               equipped={stageRivals[1].equipped}
               gender={stageRivals[1].gender}
               mode="catwalk_pose"
-              size="md"
+              size="sm"
             />
           </div>
         ) : null}
 
-        {/* HERO MODEL WALKING DOWN CENTER T-STAGE FROM ARCH -> FRONT SPOTLIGHT */}
-        <div
-          key={`walk-${visibleRoundIdx}-${walkKey}-${awaitingIntervention ? 'p' : 'c'}`}
-          className="absolute bottom-7 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center animate-catwalk-approach"
-        >
-          <Avatar2D
-            equipped={equipped}
-            gender={gender}
-            buffs={buffs}
-            mode={catwalkPhase === 'strut' ? 'catwalk_strut' : 'catwalk_pose'}
-            size="lg"
-            empowerBurst={catwalkPhase === 'pose'}
-            floorReflection={true}
-          />
-          <span className="font-pixel mt-1 px-2 py-0.5 rounded-xs border-2 border-[#18181b] bg-amber-300 text-[#18181b] text-[10px] font-black shadow-[2px_2px_0_#000]">
-            {catwalkPhase === 'strut' ? '✨ CATWALK...' : `⚡ ${playerRow?.cumulativeScore ?? activeResult.totalScore} PTS`}
-          </span>
-        </div>
+        <RunwayPerformance
+          key={seqKey}
+          equipped={equipped}
+          gender={gender}
+          buffs={buffs}
+          onFinish={handlePerformanceFinish}
+        />
 
         {/* Compact Floating Judge Verdict Corner Card (Tap 💬 for quote!) */}
-        <div className="absolute bottom-2.5 right-2.5 left-2.5 sm:left-auto sm:w-68 z-30 rounded-sm bg-[#090d16]/92 border-2 border-amber-300/85 shadow-[3px_3px_0_#000] p-2">
-          <div className="flex items-center gap-2">
-            <OptionalImg
-              src={currentRound.judge.assetPath}
-              alt={currentRound.judge.name}
-              className="w-11 h-13 shrink-0 rounded-xs border border-amber-300 bg-[#1e1b4b] object-contain pixelated"
-              fallback={<span className="text-xl">🧐</span>}
-            />
-            <div className="min-w-0 flex-1">
-              <p className="font-extrabold text-xs text-white truncate">{currentRound.judge.name}</p>
-              {playerRow ? (
-                <div className="mt-1 flex items-center gap-1.5">
-                  <span
-                    key={`stamp-${visibleRoundIdx}-${walkKey}-${awaitingIntervention ? 'p' : 'c'}`}
-                    className={`pixel-stamp animate-stamp-slam font-pixel px-1.5 py-0.5 text-[9px] font-black ${
-                      playerRow.judgeDelta >= 0
-                        ? 'bg-emerald-950 text-emerald-300'
-                        : 'bg-rose-950 text-rose-300'
-                    }`}
-                  >
-                    [{playerRow.stamp}] {playerRow.judgeDelta >= 0 ? `+${playerRow.judgeDelta}` : playerRow.judgeDelta}
+        {performanceDone ? (
+          <div className="absolute bottom-2.5 right-2.5 left-2.5 sm:left-auto sm:w-68 z-30 rounded-sm bg-[#090d16]/92 border-2 border-amber-300/85 shadow-[3px_3px_0_#000] p-2">
+            <div className="flex items-center gap-2">
+              <OptionalImg
+                src={currentRound.judge.assetPath}
+                alt={currentRound.judge.name}
+                className="w-11 h-13 shrink-0 rounded-xs border border-amber-300 bg-[#1e1b4b] object-contain pixelated"
+                fallback={<span className="text-xl">🧐</span>}
+              />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-baseline justify-between gap-2">
+                  <p className="font-extrabold text-xs text-white truncate">
+                    {currentRound.judge.name}
+                  </p>
+                  <span className="font-pixel text-[9px] text-amber-200 whitespace-nowrap">
+                    {playerRow?.cumulativeScore ?? activeResult.totalScore}{' '}
+                    {t('PTS')}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      sfx.click();
-                      setShowJudgeQuote((v) => !v);
-                    }}
-                    className="font-pixel px-1.5 py-0.5 rounded-xs bg-white/15 hover:bg-white/25 text-[9px] text-amber-200 font-bold cursor-pointer"
-                  >
-                    💬 ⓘ
-                  </button>
                 </div>
-              ) : (
-                <span className="inline-block mt-1 font-pixel px-1.5 py-0.5 rounded-xs bg-indigo-950 border border-indigo-400/50 text-[9px] text-indigo-200 font-bold">
-                  FINALE TOP 3 JUDGE
-                </span>
-              )}
+                {playerRow ? (
+                  <div className="mt-1 flex items-center gap-1.5">
+                    <span
+                      key={`stamp-${visibleRoundIdx}-${walkKey}-${awaitingIntervention ? 'p' : 'c'}`}
+                      className={`pixel-stamp animate-stamp-slam font-pixel px-1.5 py-0.5 text-[9px] font-black ${
+                        playerRow.judgeDelta >= 0
+                          ? 'bg-emerald-950 text-emerald-300'
+                          : 'bg-rose-950 text-rose-300'
+                      }`}
+                    >
+                      [{t(playerRow.stamp)}]{' '}
+                      {playerRow.judgeDelta >= 0
+                        ? `+${playerRow.judgeDelta}`
+                        : playerRow.judgeDelta}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        sfx.click();
+                        setShowJudgeQuote((v) => !v);
+                      }}
+                      className="font-pixel px-1.5 py-0.5 rounded-xs bg-white/15 hover:bg-white/25 text-[9px] text-amber-200 font-bold cursor-pointer"
+                    >
+                      💬 ⓘ
+                    </button>
+                  </div>
+                ) : (
+                  <span className="inline-block mt-1 font-pixel px-1.5 py-0.5 rounded-xs bg-indigo-950 border border-indigo-400/50 text-[9px] text-indigo-200 font-bold">
+                    {t('FINALE TOP 3 JUDGE')}
+                  </span>
+                )}
+              </div>
+
+              {!awaitingIntervention && visibleRoundIdx < 2 ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    sfx.click();
+                    setShowJudgeQuote(false);
+                    setVisibleRoundIdx((v) => Math.min(2, v + 1));
+                  }}
+                  className="pixel-btn font-pixel px-2.5 py-1.5 bg-emerald-400 hover:bg-emerald-300 text-[#18181b] text-[10px] font-black shrink-0 cursor-pointer"
+                >
+                  {t('NEXT →')}
+                </button>
+              ) : null}
             </div>
 
-            {!awaitingIntervention && visibleRoundIdx < 2 ? (
-              <button
-                type="button"
-                onClick={() => {
-                  sfx.click();
-                  setShowJudgeQuote(false);
-                  setVisibleRoundIdx((v) => Math.min(2, v + 1));
-                }}
-                className="pixel-btn font-pixel px-2.5 py-1.5 bg-emerald-400 hover:bg-emerald-300 text-[#18181b] text-[10px] font-black shrink-0 cursor-pointer"
-              >
-                NEXT →
-              </button>
+            {showJudgeQuote && playerRow ? (
+              <p className="mt-1.5 pt-1.5 border-t border-white/15 text-[11px] italic text-indigo-100 leading-snug">
+                &ldquo;{translateVerdict(playerRow.verdictLine, t)}&rdquo;
+              </p>
             ) : null}
           </div>
-
-          {showJudgeQuote && playerRow ? (
-            <p className="mt-1.5 pt-1.5 border-t border-white/15 text-[11px] italic text-indigo-100 leading-snug">
-              &ldquo;{playerRow.verdictLine}&rdquo;
-            </p>
-          ) : null}
-        </div>
+        ) : null}
       </div>
 
       {/* Minimal-Text Intermission Action Bar (Details hidden behind ⓘ!) */}
-      {awaitingIntervention ? (
+      {awaitingIntervention && performanceDone ? (
         <div className="pixel-panel bg-[#fffbeb] p-3.5 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <span className="font-pixel px-2 py-0.5 rounded-xs bg-rose-600 text-white text-[10px] font-black">
-                ROUND 2 NEXT
+                {t('ROUND 2 NEXT')}
               </span>
-              <span className="text-xs font-black text-[#18181b]">{round2Judge.name}</span>
+              <span className="text-xs font-black text-[#18181b]">
+                {round2Judge.name}
+              </span>
             </div>
             <button
               type="button"
@@ -367,17 +384,18 @@ export const SceneRunway = ({
               }}
               className="pixel-btn font-pixel px-2 py-0.5 bg-white text-[#18181b] text-[10px] font-black cursor-pointer"
             >
-              📜 MEMO &amp; TIPS ⓘ
+              {t('📜 MEMO & TIPS ⓘ')}
             </button>
           </div>
 
           {showIntervHelp ? (
             <div className="rounded-xs bg-amber-100 border border-[#18181b] px-2.5 py-1.5 text-[11px] text-[#18181b] space-y-1">
               <p>
-                <strong>Amendment:</strong> {dailyTheme.round2Amendment.textEn}
+                <strong>{t('Amendment:')}</strong>{' '}
+                {t(dailyTheme.round2Amendment.textEn)}
               </p>
               <p>
-                <strong>Judge Tip:</strong> {round2Judge.hintText}
+                <strong>{t('Judge Tip:')}</strong> {t(round2Judge.hintText)}
               </p>
             </div>
           ) : null}
@@ -389,8 +407,12 @@ export const SceneRunway = ({
               onClick={() => void handleChooseAction('appeal')}
               className="pixel-btn bg-indigo-100 hover:bg-indigo-200 py-2.5 px-2 text-center cursor-pointer"
             >
-              <span className="font-pixel text-xs font-black text-indigo-950 block">📜 APPEAL</span>
-              <span className="font-pixel text-[10px] font-bold text-slate-700">FREE • QUIZ FLEX</span>
+              <span className="font-pixel text-xs font-black text-indigo-950 block">
+                {t('📜 APPEAL')}
+              </span>
+              <span className="font-pixel text-[10px] font-bold text-slate-700">
+                {t('FREE • QUIZ FLEX')}
+              </span>
             </button>
 
             <button
@@ -399,8 +421,12 @@ export const SceneRunway = ({
               onClick={() => void handleChooseAction('coffee_fee')}
               className="pixel-btn bg-amber-100 hover:bg-amber-200 py-2.5 px-2 text-center cursor-pointer disabled:opacity-50"
             >
-              <span className="font-pixel text-xs font-black text-amber-950 block">☕ BRIBE</span>
-              <span className="font-pixel text-[10px] font-bold text-slate-700">-{COFFEE_FEE_COST}C</span>
+              <span className="font-pixel text-xs font-black text-amber-950 block">
+                {t('☕ BRIBE')}
+              </span>
+              <span className="font-pixel text-[10px] font-bold text-slate-700">
+                -{COFFEE_FEE_COST}C
+              </span>
             </button>
 
             <button
@@ -409,8 +435,12 @@ export const SceneRunway = ({
               onClick={() => void handleChooseAction('blame_opponent')}
               className="pixel-btn bg-rose-100 hover:bg-rose-200 py-2.5 px-2 text-center cursor-pointer disabled:opacity-50"
             >
-              <span className="font-pixel text-xs font-black text-rose-950 block">👉 BLAME</span>
-              <span className="font-pixel text-[10px] font-bold text-slate-700">-15✨ GOSSIP</span>
+              <span className="font-pixel text-xs font-black text-rose-950 block">
+                {t('👉 BLAME')}
+              </span>
+              <span className="font-pixel text-[10px] font-bold text-slate-700">
+                {t('-15✨ GOSSIP')}
+              </span>
             </button>
 
             <button
@@ -419,8 +449,12 @@ export const SceneRunway = ({
               onClick={() => void handleChooseAction('none')}
               className="pixel-btn bg-white hover:bg-slate-100 py-2.5 px-2 text-center cursor-pointer"
             >
-              <span className="font-pixel text-xs font-black text-[#18181b] block">🤫 WALK ON</span>
-              <span className="font-pixel text-[10px] font-bold text-slate-700">SAFE • 0 COST</span>
+              <span className="font-pixel text-xs font-black text-[#18181b] block">
+                {t('🤫 WALK ON')}
+              </span>
+              <span className="font-pixel text-[10px] font-bold text-slate-700">
+                {t('SAFE • 0 COST')}
+              </span>
             </button>
           </div>
         </div>
@@ -434,8 +468,8 @@ export const SceneRunway = ({
             <div className="flex items-center gap-2">
               <h3 className="text-base font-black text-[#18181b]">
                 {committedResult.finalRank === 1
-                  ? '👑 CHAMPION!'
-                  : `✨ RANK #${committedResult.finalRank}/${committedResult.totalContestants}`}
+                  ? t('👑 CHAMPION!')
+                  : `${t('✨ RANK')} #${committedResult.finalRank}/${committedResult.totalContestants}`}
               </h3>
               <span className="font-pixel px-2 py-0.5 rounded-xs bg-emerald-200 border border-[#18181b] text-xs font-black text-[#18181b]">
                 {committedResult.netCoinsChange >= 0
@@ -451,19 +485,21 @@ export const SceneRunway = ({
                   { id: 'ranks', label: '📊 RANKS' },
                   { id: 'share', label: '📜 SHARE' },
                 ] as const
-              ).map((t) => (
+              ).map((tab) => (
                 <button
-                  key={t.id}
+                  key={tab.id}
                   type="button"
                   onClick={() => {
                     sfx.click();
-                    setFinaleTab(t.id);
+                    setFinaleTab(tab.id);
                   }}
                   className={`font-pixel px-2.5 py-1 rounded-xs border-2 border-[#18181b] text-[10px] font-black cursor-pointer ${
-                    finaleTab === t.id ? 'bg-indigo-600 text-white' : 'bg-white text-[#18181b]'
+                    finaleTab === tab.id
+                      ? 'bg-indigo-600 text-white'
+                      : 'bg-white text-[#18181b]'
                   }`}
                 >
-                  {t.label}
+                  {t(tab.label)}
                 </button>
               ))}
             </div>
@@ -475,11 +511,12 @@ export const SceneRunway = ({
               <div className="md:col-span-5 space-y-2">
                 {!isPractice && activeFlair ? (
                   <div className="rounded-sm border-2 border-[#18181b] bg-emerald-200 px-2.5 py-1.5 text-xs font-bold text-[#18181b]">
-                    🎖️ Flair: <span className="font-pixel">{activeFlair}</span>
+                    {t('🎖️ Flair:')}{' '}
+                    <span className="font-pixel">{activeFlair}</span>
                   </div>
                 ) : isPractice ? (
                   <div className="rounded-sm border-2 border-[#18181b] bg-pink-100 px-2.5 py-1.5 text-xs font-bold text-[#18181b]">
-                    🎭 Practice Coins &amp; Unlocks Saved!
+                    {t('🎭 Practice Coins & Unlocks Saved!')}
                   </div>
                 ) : null}
 
@@ -489,7 +526,8 @@ export const SceneRunway = ({
                     onClick={() => setLootDrop(committedResult.droppedItem)}
                     className="w-full text-left rounded-sm border-2 border-[#18181b] bg-purple-200 hover:bg-purple-300 px-2.5 py-2 text-xs text-[#18181b] font-black shadow-[2px_2px_0_#18181b] cursor-pointer"
                   >
-                    🎁 UNLOCKED: {committedResult.droppedItem.name} (TAP)
+                    {t('🎁 UNLOCKED:')} {t(committedResult.droppedItem.name)}{' '}
+                    {t('(TAP)')}
                   </button>
                 ) : null}
 
@@ -502,7 +540,7 @@ export const SceneRunway = ({
                     }}
                     className="pixel-btn font-pixel flex-1 py-2.5 bg-orange-400 hover:bg-orange-300 text-[#18181b] text-[11px] font-black cursor-pointer"
                   >
-                    ⚖️ SHARE COMMENT
+                    {t('⚖️ SHARE COMMENT')}
                   </button>
                   <button
                     type="button"
@@ -512,7 +550,7 @@ export const SceneRunway = ({
                     }}
                     className="pixel-btn font-pixel flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-black cursor-pointer"
                   >
-                    🔄 MIRROR
+                    {t('🔄 MIRROR')}
                   </button>
                 </div>
               </div>
@@ -520,7 +558,7 @@ export const SceneRunway = ({
               <div className="md:col-span-7 rounded-sm border-2 border-[#18181b] bg-white p-3">
                 <div className="flex items-center justify-between mb-2">
                   <span className="font-pixel text-xs font-black text-[#18181b]">
-                    🏆 r/{subredditName} TOP STYLISTS
+                    🏆 r/{subredditName} {t('TOP STYLISTS')}
                   </span>
                   {pulse ? (
                     <span className="font-pixel text-[10px] px-1.5 py-0.5 rounded-xs bg-amber-100 border border-[#18181b] font-black">
@@ -529,7 +567,9 @@ export const SceneRunway = ({
                   ) : null}
                 </div>
                 {leaderboard.length === 0 ? (
-                  <p className="text-xs text-slate-600">Play Official Daily to claim #1!</p>
+                  <p className="text-xs text-slate-600">
+                    {t('Play Official Daily to claim #1!')}
+                  </p>
                 ) : (
                   <div className="space-y-1.5 max-h-44 overflow-y-auto">
                     {leaderboard.map((entry) => (
@@ -538,14 +578,18 @@ export const SceneRunway = ({
                         className="flex items-center justify-between gap-2 text-xs rounded-xs bg-[#fffbeb] px-2 py-1 border border-[#18181b]"
                       >
                         <div className="flex items-center gap-1.5 min-w-0">
-                          <span className="font-pixel font-black text-indigo-800">#{entry.rank}</span>
+                          <span className="font-pixel font-black text-indigo-800">
+                            #{entry.rank}
+                          </span>
                           <OptionalImg
                             src={entry.snoovatarUrl ?? '/snoo.png'}
                             alt={entry.username}
                             className="w-5 h-5 rounded-full border border-[#18181b] bg-indigo-100 object-contain shrink-0"
                             fallback={<span>👾</span>}
                           />
-                          <span className="font-black truncate">u/{entry.username}</span>
+                          <span className="font-black truncate">
+                            u/{entry.username}
+                          </span>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0 font-pixel font-black">
                           {entry.streak >= 2 ? (
@@ -581,10 +625,12 @@ export const SceneRunway = ({
                     <span className="font-pixel text-[11px]">#{idx + 1}</span>
                     <span className="truncate">{row.name}</span>
                     <span className="font-pixel text-[9px] px-1 border border-slate-400 rounded-xs">
-                      {row.stamp}
+                      {t(row.stamp)}
                     </span>
                   </div>
-                  <span className="font-pixel font-black shrink-0">{row.cumulativeScore} PTS</span>
+                  <span className="font-pixel font-black shrink-0">
+                    {row.cumulativeScore} {t('PTS')}
+                  </span>
                 </div>
               ))}
             </div>
@@ -595,28 +641,38 @@ export const SceneRunway = ({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div className="rounded-sm border-2 border-[#18181b] bg-white p-2.5 text-xs space-y-1 font-semibold">
                 <div className="flex justify-between">
-                  <span>Runway Prize</span>
-                  <span className="font-pixel text-emerald-700">+{committedResult.prizeCoins}C</span>
+                  <span>{t('Runway Prize')}</span>
+                  <span className="font-pixel text-emerald-700">
+                    +{committedResult.prizeCoins}C
+                  </span>
                 </div>
                 <div className="flex justify-between">
-                  <span>Street Quiz</span>
-                  <span className="font-pixel text-emerald-700">+{committedResult.streetCoins}C</span>
+                  <span>{t('Street Quiz')}</span>
+                  <span className="font-pixel text-emerald-700">
+                    +{committedResult.streetCoins}C
+                  </span>
                 </div>
                 {committedResult.bribeCostCoins > 0 ? (
                   <div className="flex justify-between">
-                    <span>Coffee Bribe</span>
-                    <span className="font-pixel text-rose-700">-{committedResult.bribeCostCoins}C</span>
+                    <span>{t('Coffee Bribe')}</span>
+                    <span className="font-pixel text-rose-700">
+                      -{committedResult.bribeCostCoins}C
+                    </span>
                   </div>
                 ) : null}
                 {committedResult.bribeRefundCoins > 0 ? (
                   <div className="flex justify-between">
-                    <span>Nana Refund</span>
-                    <span className="font-pixel text-emerald-700">+{committedResult.bribeRefundCoins}C</span>
+                    <span>{t('Nana Refund')}</span>
+                    <span className="font-pixel text-emerald-700">
+                      +{committedResult.bribeRefundCoins}C
+                    </span>
                   </div>
                 ) : null}
                 <div className="flex justify-between">
-                  <span>Daily Rent</span>
-                  <span className="font-pixel text-rose-700">-{committedResult.livingExpense}C</span>
+                  <span>{t('Daily Rent')}</span>
+                  <span className="font-pixel text-rose-700">
+                    -{committedResult.livingExpense}C
+                  </span>
                 </div>
               </div>
 
@@ -629,7 +685,7 @@ export const SceneRunway = ({
                   maxLength={140}
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
-                  placeholder="Optional comment note..."
+                  placeholder={t('Optional comment note...')}
                   className="w-full rounded-sm border-2 border-[#18181b] bg-white px-2.5 py-1 text-xs font-semibold"
                 />
                 <button
@@ -638,13 +694,19 @@ export const SceneRunway = ({
                   onClick={() => void handleShareClick()}
                   className="pixel-btn font-pixel w-full py-2 font-black text-xs bg-orange-400 hover:bg-orange-300 text-[#18181b] cursor-pointer disabled:opacity-60"
                 >
-                  {shareStatus ? '✓ POSTED!' : '⚖️ POST TO REDDIT COMMENTS'}
+                  {shareStatus
+                    ? t('✓ POSTED!')
+                    : t('⚖️ POST TO REDDIT COMMENTS')}
                 </button>
                 {shareStatus ? (
-                  <p className="text-[11px] text-emerald-800 font-bold">{shareStatus}</p>
+                  <p className="text-[11px] text-emerald-800 font-bold">
+                    {shareStatus}
+                  </p>
                 ) : null}
                 {shareError ? (
-                  <p className="text-[11px] text-rose-700 font-bold">{shareError}</p>
+                  <p className="text-[11px] text-rose-700 font-bold">
+                    {shareError}
+                  </p>
                 ) : null}
               </div>
             </div>
