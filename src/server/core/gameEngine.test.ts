@@ -2,22 +2,56 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { DEFAULT_STARTER_OUTFIT, FASHION_CATALOG, STARTER_ITEM_IDS } from '../../shared/fashionCatalog.ts';
 import {
+  ELEMENT_META,
   PRACTICE_EDITION_OPTIONS,
+  STARTING_PLAYER_COINS,
+  STREET_NPCS,
   applyQuizOutcome,
   buildRunwayOpponents,
   evaluateOutfitStats,
   getDailyThemeForDate,
   getPracticeThemeByIndex,
+  resolveGarmentElement,
+  rollThreeVictoryChests,
   simulateRunwayContest,
 } from '../../shared/gameEngine.ts';
 import {
   DAILY_MEMOS,
   JUDGES_COUNCIL,
   NANA_HALO_JUDGE,
+  ROUND2_AMENDMENTS,
   evalMemoImpact,
+  pickDailyJudges,
   shouldTriggerNanaHaloCoup,
 } from '../../shared/judgeEngine.ts';
-import { QUIZ_BANK, pickQuestion } from '../../shared/quizBank.ts';
+import {
+  DAILY_MEMOS_VI,
+  FASHION_ITEMS_VI,
+  JUDGES_VI,
+  THEME_PRESETS_VI,
+  getLocalizedElement,
+  getLocalizedItem,
+  getLocalizedJudge,
+  getLocalizedMemo,
+  getLocalizedThemeText,
+} from '../../shared/i18nCatalogVi.ts';
+import {
+  OPEN_VIBE_VI,
+  QUIZ_FACT_VI,
+  TRUE_FALSE_VI,
+  localizeOpenVibeQuestion,
+  localizeQuizQuestion,
+  localizeTrueFalseQuestion,
+} from '../../shared/quizTranslationsVi.ts';
+import {
+  OPEN_VIBE_BANK,
+  QUIZ_BANK,
+  TRUE_FALSE_BANK,
+  getTotalQuestionVariationCount,
+  pickOpenVibeQuestion,
+  pickQuestion,
+  pickTrueFalseQuestion,
+} from '../../shared/quizBank.ts';
 import type { QuizDifficulty, QuizTopic, StreetQuizOutcome } from '../../shared/types.ts';
 
 void describe('AuraFit Core Engine & 10-Judge Council', () => {
@@ -179,5 +213,317 @@ void describe('AuraFit Core Engine & 10-Judge Council', () => {
       0
     );
     assert.equal(cyberNonLa.delta, 0);
+  });
+
+  void it('compounds Balatro-style Chips x Mult across streaks, Holo X-Mult items, and carry-over buffs', () => {
+    const holoCyberFit = {
+      head: 'head_meme_nonla',
+      top: 'top_gamer_jacket',
+      bottom: 'bot_odd_prism',
+      shoes: 'shoes_cyber_boots',
+      accessory: 'acc_y2k_wings',
+    };
+
+    const stop1 = applyQuizOutcome(0, [], holoCyberFit, 'science', 'hard', true, {
+      comboStreak: 0,
+      timeRemainingSec: 10,
+    });
+    assert.equal(stop1.nextComboStreak, 1);
+    assert.ok(stop1.tally.speedChips > 0, 'Fast answer grants speed chips');
+    assert.ok(
+      stop1.tally.steps.some((s) => s.kind === 'item_xmult'),
+      'Rare garments trigger Holo X-Mult step'
+    );
+
+    const stop2 = applyQuizOutcome(
+      stop1.nextAura,
+      stop1.nextBuffs,
+      holoCyberFit,
+      'language',
+      'hard',
+      true,
+      {
+        comboStreak: stop1.nextComboStreak,
+        timeRemainingSec: 9,
+      }
+    );
+    assert.equal(stop2.nextComboStreak, 2);
+    assert.equal(stop2.tally.overdrive, true);
+    assert.ok(
+      stop2.tally.steps.some((s) => s.kind === 'csc_chain') &&
+        stop2.tally.steps.some((s) => s.kind === 'csn_chain') &&
+        stop2.tally.steps.some((s) => s.kind === 'carry_buff'),
+      'Stop 2 compounds CSC chain, CSN chain, and Stop 1 Carry-Over Buff'
+    );
+    assert.ok(stop2.auraDelta > stop1.auraDelta, 'Compounding Stop 2 outscores Stop 1');
+
+    const broken = applyQuizOutcome(
+      stop2.nextAura,
+      stop2.nextBuffs,
+      holoCyberFit,
+      'pop',
+      'hard',
+      false,
+      { comboStreak: stop2.nextComboStreak }
+    );
+    assert.equal(broken.nextComboStreak, 0, 'Wrong answer resets combo streak to 0');
+  });
+
+  void it('supports Open Vibe mild boosts and True/False CSC + CSN garment level upgrades', () => {
+    assert.ok(OPEN_VIBE_BANK.length >= 21);
+    assert.ok(TRUE_FALSE_BANK.length >= 35);
+    assert.ok(pickOpenVibeQuestion('fashion', []).options.length === 4);
+    assert.equal(typeof pickTrueFalseQuestion('science', []).answer, 'boolean');
+
+    // 1. Open Vibe gives modest SM boost, polishes 1 garment to Lv.2, and preserves streak
+    const openRes = applyQuizOutcome(0, [], DEFAULT_STARTER_OUTFIT, 'lifestyle', 'easy', true, {
+      mode: 'open',
+      comboStreak: 2,
+      openSmGain: 18,
+      openStyleTag: 'daily',
+    });
+    assert.equal(openRes.auraDelta, 22);
+    assert.equal(openRes.nextComboStreak, 2, 'Open Vibe never breaks existing streak');
+    assert.equal(openRes.tally.upgradedSlots.length, 1);
+
+    // 2. True/False consecutive hits escalate CSC (+d) and CSN (×q^(n-1)) and upgrade garments to Lv.3+
+    let aura = 0;
+    let buffs = openRes.nextBuffs;
+    let streak = 0;
+    let levels = openRes.nextSlotLevels;
+    let prevGain = 0;
+    for (let hit = 1; hit <= 4; hit += 1) {
+      const tf = applyQuizOutcome(aura, buffs, DEFAULT_STARTER_OUTFIT, 'culture', 'medium', true, {
+        mode: 'true_false',
+        comboStreak: streak,
+        slotLevels: levels,
+        timeRemainingSec: 7,
+      });
+      aura = tf.nextAura;
+      buffs = tf.nextBuffs;
+      streak = tf.nextComboStreak;
+      levels = tf.nextSlotLevels;
+      assert.ok(tf.auraDelta > prevGain, `Hit ${hit} (${tf.auraDelta}) must exceed ${prevGain}`);
+      prevGain = tf.auraDelta;
+    }
+    assert.equal(streak, 4);
+    assert.ok(Object.values(levels).some((lv) => lv >= 3), 'Garments forge up to Lv.3+ Mythic CSN');
+  });
+
+  void it('awakens all 8 distinct garment upgrade elements across styles and topics', () => {
+    const seenElements = new Set<string>();
+    for (const item of FASHION_CATALOG) {
+      seenElements.add(resolveGarmentElement(item));
+    }
+    const topics: QuizTopic[] = [
+      'lifestyle',
+      'culture',
+      'language',
+      'science',
+      'pop',
+      'animals',
+      'fashion',
+    ];
+    const starterTee = FASHION_CATALOG.find((i) => i.id === 'top_daily_tee')!;
+    for (const t of topics) {
+      seenElements.add(resolveGarmentElement(starterTee, t));
+    }
+    assert.equal(seenElements.size, 8);
+    for (const key of Object.keys(ELEMENT_META)) {
+      assert.ok(seenElements.has(key), `Expected element ${key} to be reachable`);
+    }
+  });
+
+  void it('provides 100% EN/VI bilingual coverage across items, themes, judges, memos, elements, and all 161 quiz questions', () => {
+    for (const item of FASHION_CATALOG) {
+      assert.ok(FASHION_ITEMS_VI[item.id], `Missing VI item translation for ${item.id}`);
+      const viItem = getLocalizedItem(item, 'vi');
+      const enItem = getLocalizedItem(item, 'en');
+      assert.equal(enItem.name, item.name);
+      assert.ok(viItem.name.length > 0 && viItem.traitDescription.length > 0);
+    }
+
+    for (const opt of PRACTICE_EDITION_OPTIONS) {
+      assert.ok(THEME_PRESETS_VI[opt.title], `Missing VI theme translation for ${opt.title}`);
+      const viTheme = getLocalizedThemeText(opt.title, opt.subtitle, 'vi');
+      assert.ok(viTheme.title.length > 0 && viTheme.subtitle.length > 0);
+    }
+
+    for (const judge of [...JUDGES_COUNCIL, NANA_HALO_JUDGE]) {
+      assert.ok(JUDGES_VI[judge.id], `Missing VI judge translation for ${judge.id}`);
+      const viJudge = getLocalizedJudge(judge, 'vi');
+      assert.ok(viJudge.name.length > 0 && viJudge.hintText.length > 0);
+    }
+
+    for (const memo of [...DAILY_MEMOS, ...ROUND2_AMENDMENTS]) {
+      assert.ok(DAILY_MEMOS_VI[memo.id], `Missing VI memo translation for ${memo.id}`);
+      const viMemo = getLocalizedMemo(memo, 'vi');
+      assert.ok(viMemo.title.length > 0 && viMemo.text.length > 0);
+    }
+
+    for (const elem of Object.keys(ELEMENT_META) as Array<keyof typeof ELEMENT_META>) {
+      const enEl = getLocalizedElement(elem, 'en');
+      const viEl = getLocalizedElement(elem, 'vi');
+      assert.ok(enEl.short.length > 0 && enEl.name.length > 0);
+      assert.ok(viEl.short.length > 0 && viEl.name.length > 0);
+    }
+
+    for (const oq of OPEN_VIBE_BANK) {
+      assert.ok(OPEN_VIBE_VI[oq.id], `Missing VI Open Vibe translation for ${oq.id}`);
+      const viQ = localizeOpenVibeQuestion(oq, 'vi');
+      assert.equal(viQ.options.length, 4);
+      assert.ok(viQ.prompt.length > 0 && viQ.options.every((o) => o.text.length > 0 && o.note.length > 0));
+    }
+
+    for (const tfq of TRUE_FALSE_BANK) {
+      assert.ok(TRUE_FALSE_VI[tfq.id], `Missing VI True/False translation for ${tfq.id}`);
+      const viTf = localizeTrueFalseQuestion(tfq, 'vi');
+      assert.ok(viTf.statement.length > 0 && viTf.funFact.length > 0);
+      assert.equal(viTf.answer, tfq.answer);
+    }
+
+    for (const fq of QUIZ_BANK) {
+      assert.ok(QUIZ_FACT_VI[fq.id], `Missing VI 4-Choice translation for ${fq.id}`);
+      const viF = localizeQuizQuestion(fq, 'vi');
+      assert.equal(viF.options.length, 4);
+      assert.equal(viF.correctIndex, fq.correctIndex);
+      assert.ok(viF.prompt.length > 0 && viF.options.every((o) => o.length > 0) && viF.funFact.length > 0);
+    }
+  });
+
+  void it('expands bilingual quiz vault beyond 5,000+ unique variations with anti-repeat memory and strict NPC specialties', () => {
+    const totalVariations = getTotalQuestionVariationCount();
+    assert.ok(
+      totalVariations >= 5000,
+      `Expected >= 5,000 question variations, got ${totalVariations}`
+    );
+
+    // Verify each Street NPC has strict, non-overlapping specialtyTopics partitioning all 7 topics + animStripPath
+    const coveredTopics = new Set<QuizTopic>();
+    for (const npc of STREET_NPCS) {
+      assert.ok(npc.animStripPath.endsWith('_strip.png'));
+      assert.ok(npc.specialtyTopics.length >= 2);
+      for (const topic of npc.specialtyTopics) {
+        assert.ok(!coveredTopics.has(topic), `Topic ${topic} overlapped across NPCs`);
+        coveredTopics.add(topic);
+      }
+    }
+    assert.equal(coveredTopics.size, 7);
+
+    // Draw 180 sequential questions for science/hard with excludeIds and verify 0 repeats + 100% EN/VI localization
+    const seenIds: string[] = [];
+    const seenIdsSet = new Set<string>();
+    for (let i = 0; i < 180; i += 1) {
+      const q = pickQuestion('science', 'hard', seenIds, 777 + i * 13);
+      assert.ok(!seenIdsSet.has(q.id), `Repeated question ID ${q.id} on replay #${i}`);
+      seenIds.push(q.id);
+      seenIdsSet.add(q.id);
+      assert.equal(q.options.length, 4);
+      assert.ok(q.correctIndex >= 0 && q.correctIndex <= 3);
+
+      const viQ = localizeQuizQuestion(q, 'vi');
+      assert.equal(viQ.options.length, 4);
+      assert.notEqual(viQ.prompt, q.prompt, 'Generated Vault question must translate into Vietnamese');
+    }
+
+    // Also verify Vault True/False & Open Vibe translations
+    const seenTf: string[] = [];
+    for (let i = 0; i < 40; i += 1) {
+      const tf = pickTrueFalseQuestion('fashion', seenTf, 900 + i);
+      assert.ok(!seenTf.includes(tf.id));
+      seenTf.push(tf.id);
+      const viTf = localizeTrueFalseQuestion(tf, 'vi');
+      assert.ok(viTf.statement.length > 10 && viTf.funFact.length > 5);
+    }
+
+    const seenOv: string[] = [];
+    for (let i = 0; i < 25; i += 1) {
+      const ov = pickOpenVibeQuestion('lifestyle', seenOv, 500 + i);
+      assert.ok(!seenOv.includes(ov.id));
+      seenOv.push(ov.id);
+      const viOv = localizeOpenVibeQuestion(ov, 'vi');
+      assert.equal(viOv.options.length, 4);
+    }
+  });
+
+  void it('deals 3x3 disjoint judges across rounds, permanently eliminates losers, requires 3-chest pick on #1, and enforces 5-match mid-tier economy', () => {
+    for (let seed = 1; seed <= 25; seed += 1) {
+      const picked = pickDailyJudges(seed * 9973);
+      const all9 = [
+        ...picked.roundPanels[0],
+        ...picked.roundPanels[1],
+        ...picked.roundPanels[2],
+      ];
+      assert.equal(all9.length, 9);
+      assert.equal(new Set(all9.map((j) => j.id)).size, 9, 'All 9 judges across R1, R2, R3 must be distinct');
+    }
+
+    const theme = getDailyThemeForDate('2026-12-08');
+    const opponents = buildRunwayOpponents([]);
+    const res = simulateRunwayContest({
+      playerUsername: 'catwalk_pro',
+      equipped: DEFAULT_STARTER_OUTFIT,
+      quizOutcomes: [],
+      opponents,
+      dailyTheme: theme,
+      unlockedItemIds: STARTER_ITEM_IDS,
+      currentCoins: STARTING_PLAYER_COINS,
+      runSeed: 424242,
+    });
+
+    // Verify 3 judges per round & panelVerdicts on every contestant row
+    for (const r of res.rounds) {
+      assert.equal(r.judges?.length, 3);
+      for (const row of r.standings) {
+        assert.equal(row.panelVerdicts?.length, 3);
+      }
+    }
+
+    // Verify eliminated contestants in Round 1 NEVER appear in Round 2, and Round 2 eliminated NEVER appear in Round 3
+    const r1ElimIds = new Set(
+      res.rounds[0].standings.filter((s) => s.eliminated).map((s) => s.contestantId)
+    );
+    assert.equal(r1ElimIds.size, 4);
+    for (const row of res.rounds[1].standings) {
+      assert.ok(!r1ElimIds.has(row.contestantId), `R1 eliminated ${row.contestantId} appeared in R2`);
+    }
+
+    const r2ElimIds = new Set(
+      res.rounds[1].standings
+        .filter((s) => s.eliminated && !(s.isPlayer && res.nanaHaloTriggered))
+        .map((s) => s.contestantId)
+    );
+    for (const row of res.rounds[2].standings) {
+      assert.ok(!r2ElimIds.has(row.contestantId), `R2 eliminated ${row.contestantId} appeared in R3`);
+    }
+
+    // Verify no auto-dropped item even on #1 win (must open 1 of 3 Mystery Chests)
+    assert.equal(res.droppedItem, null);
+    const chests = rollThreeVictoryChests(STARTER_ITEM_IDS, 123456);
+    assert.equal(chests.length, 3);
+    const chestItemIds = chests.map((c) => c.item?.id).filter(Boolean);
+    assert.equal(new Set(chestItemIds).size, chestItemIds.length, '3 victory chests offer distinct items');
+    for (const c of chests) {
+      assert.ok([12, 33, 55].includes(c.dropOddsPercent));
+    }
+
+    // Verify 5-match mid-tier economy: starting at 80C, mid-tier items (median 410C standard / 590C overall) require >= 5 matches of mixed play (~62C avg net/match)
+    const standardShopItems = FASHION_CATALOG.filter((i) => i.price > 0 && i.rarity === 'common').sort(
+      (a, b) => a.price - b.price
+    );
+    const midTierPrice = standardShopItems[Math.floor(standardShopItems.length / 2)]!.price;
+    assert.ok(
+      midTierPrice >= 380 && midTierPrice <= 540,
+      `Expected mid-tier standard price in 380..540C, got ${midTierPrice}C`
+    );
+    const avgNetPerMixedMatch = 62;
+    assert.ok(
+      STARTING_PLAYER_COINS + 4 * avgNetPerMixedMatch < midTierPrice,
+      '4 average matches must not yet buy a mid-tier item'
+    );
+    assert.ok(
+      STARTING_PLAYER_COINS + 5 * avgNetPerMixedMatch >= 380,
+      '5+ average matches reach the 380C+ mid-tier shop threshold'
+    );
   });
 });

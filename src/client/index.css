@@ -604,3 +604,252 @@
   transform: rotate(-4deg);
   display: inline-block;
 }
+
+/* ================= BALATRO ARCADE TALLY, JOKER CARDS & OVERDRIVE FIRE ================= */
+
+@keyframes jokerTriggerPop {
+  0% {
+    transform: translateY(0) scale(1) rotate(0deg);
+  }
+  28% {
+    transform: translateY(-12px) scale(1.2) rotate(-7deg);
+  }
+  58% {
+    transform: translateY(-9px) scale(1.15) rotate(6deg);
+  }
+  82% {
+    transform: translateY(-3px) scale(1.04) rotate(-2deg);
+  }
+  100% {
+    transform: translateY(0) scale(1) rotate(0deg);
+  }
+}
+
+@keyframes jokerPrimedFloat {
+  0%,
+  100% {
+    transform: translateY(-2px) rotate(-1.6deg);
+  }
+  50% {
+    transform: translateY(-5px) rotate(1.6deg);
+  }
+}
+
+@keyframes balatroBoxSwell {
+  0% {
+    transform: scale(1) rotate(0deg);
+  }
+  35% {
+    transform: scale(1.24) rotate(-2.5deg);
+  }
+  70% {
+    transform: scale(0.96) rotate(1.5deg);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes balatroSlamImpact {
+  0% {
+    transform: scale(1);
+  }
+  22% {
+    transform: scale(1.035) translate(-3px, 2px);
+  }
+  45% {
+    transform: scale(1.02) translate(3px, -2px);
+  }
+  70% {
+    transform: scale(0.995) translate(-2px, 1px);
+  }
+  100% {
+    transform: scale(1) translate(0, 0);
+  }
+}
+
+@keyframes balatroBadgePop {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.55) rotate(-6deg);
+  }
+  45% {
+    opacity: 1;
+    transform: translateY(-3px) scale(1.14) rotate(3deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1) rotate(-1deg);
+  }
+}
+
+@keyframes holoFoilGlide {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+@keyframes overdriveFirePulse {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 2px #18181b,
+      0 0 12px rgba(254, 95, 85, 0.85),
+      0 -5px 16px rgba(245, 158, 11, 0.78);
+  }
+  50% {
+    box-shadow:
+      0 0 0 2px #18181b,
+      0 0 20px rgba(254, 95, 85, 1),
+      0 -10px 24px rgba(250, 204, 21, 0.95);
+  }
+}
+
+@keyframes emberRise {
+  0% {
+    opacity: 0.95;
+    transform: translateY(4px) scale(0.9);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-20px) scale(0.35);
+  }
+}
+
+.balatro-felt {
+  background-color: #151926;
+  background-image:
+    repeating-linear-gradient(
+      0deg,
+      rgba(255, 255, 255, 0.03) 0px,
+      rgba(255, 255, 255, 0.03) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    radial-gradient(circle at 20% 50%, rgba(0, 157, 255, 0.16), transparent 48%),
+    radial-gradient(circle at 80% 50%, rgba(254, 95, 85, 0.16), transparent 48%);
+}
+
+.balatro-holo {
+  background-image: linear-gradient(
+    120deg,
+    rgba(56, 189, 248, 0) 15%,
+    rgba(56, 189, 248, 0.34) 34%,
+    rgba(244, 114, 182, 0.38) 50%,
+    rgba(250, 204, 21, 0.34) 66%,
+    rgba(56, 189, 248, 0) 85%
+  );
+  background-size: 220% 220%;
+  animation: holoFoilGlide 3.2s ease-in-out infinite;
+}
+
+.animate-joker-pop {
+  animation: jokerTriggerPop 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.animate-joker-primed {
+  animation: jokerPrimedFloat 1.5s ease-in-out infinite;
+}
+
+.animate-box-swell {
+  animation: balatroBoxSwell 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.animate-balatro-slam {
+  animation: balatroSlamImpact 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.animate-badge-pop {
+  animation: balatroBadgePop 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.balatro-fire-box {
+  animation: overdriveFirePulse 0.85s ease-in-out infinite;
+}
+
+.animate-ember-rise {
+  animation: emberRise 0.8s ease-out infinite;
+}
+
+@keyframes upgradeBurstPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.3) rotate(-18deg);
+  }
+  38% {
+    opacity: 1;
+    transform: scale(1.22) rotate(6deg);
+  }
+  75% {
+    opacity: 0.92;
+    transform: scale(0.98) rotate(-3deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.32) rotate(12deg);
+  }
+}
+
+.animate-upgrade-burst {
+  animation: upgradeBurstPop 0.58s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* ================= BORDERLESS FLOATING & BLINKING OVERHEAD PIXEL TEXT ================= */
+
+@keyframes overheadFloatBlink {
+  0%,
+  100% {
+    transform: translateY(0px);
+    opacity: 1;
+  }
+  28% {
+    transform: translateY(-3px);
+    opacity: 0.72;
+  }
+  56% {
+    transform: translateY(-5px);
+    opacity: 1;
+  }
+  80% {
+    transform: translateY(-2px);
+    opacity: 0.64;
+  }
+}
+
+.pixel-overhead-float {
+  display: inline-block;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  text-shadow:
+    -1px -1px 0 #090d16,
+    1px -1px 0 #090d16,
+    -1px 1px 0 #090d16,
+    1px 1px 0 #090d16,
+    0 2px 0 #090d16,
+    0 0 8px rgba(9, 13, 22, 0.85);
+  animation: overheadFloatBlink 1.75s ease-in-out infinite;
+}
+
+@keyframes chestIdleBob {
+  0%,
+  100% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  30% {
+    transform: translateY(-3px) rotate(-1.8deg);
+  }
+  65% {
+    transform: translateY(-2px) rotate(1.8deg);
+  }
+}
+
+.animate-chest-bob {
+  animation: chestIdleBob 1.9s ease-in-out infinite;
+}

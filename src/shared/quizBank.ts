@@ -1,4 +1,43 @@
-import type { AuraBuffId, QuizDifficulty, QuizQuestion, QuizTopic, StyleTag } from './types.ts';
+import type {
+  AuraBuffId,
+  OpenVibeQuestion,
+  QuizDifficulty,
+  QuizQuestion,
+  QuizTopic,
+  StyleTag,
+  TrueFalseQuestion,
+} from './types.ts';
+import {
+  VAULT_FACT_PER_BUCKET,
+  VAULT_OV_PER_TOPIC,
+  VAULT_TF_PER_TOPIC,
+  getTotalQuestionVariationCount,
+  getVaultFactQuestion,
+  getVaultOpenVibeQuestion,
+  getVaultTrueFalseQuestion,
+} from './quizVault5000.ts';
+
+export { getTotalQuestionVariationCount };
+
+const gcd = (a: number, b: number): number => {
+  let x = Math.abs(a);
+  let y = Math.abs(b);
+  while (y !== 0) {
+    const t = x % y;
+    x = y;
+    y = t;
+  }
+  return x;
+};
+
+const coprimeStep = (total: number): number => {
+  if (total <= 1) return 1;
+  let step = Math.max(1, Math.floor(total * 0.61803398875));
+  while (gcd(step, total) !== 1) {
+    step = (step + 1) % total || 1;
+  }
+  return step;
+};
 
 export const QUIZ_TOPIC_META: Record<
   QuizTopic,
@@ -73,9 +112,10 @@ export const DIFFICULTY_META: Record<
   QuizDifficulty,
   { label: string; timerSec: number; auraWin: number; auraLose: number; coinsWin: number }
 > = {
-  easy: { label: 'Easy', timerSec: 15, auraWin: 15, auraLose: 0, coinsWin: 10 },
-  medium: { label: 'Medium', timerSec: 12, auraWin: 30, auraLose: 5, coinsWin: 20 },
-  hard: { label: 'Hard', timerSec: 10, auraWin: 55, auraLose: 15, coinsWin: 35 },
+  easy: { label: 'Easy', timerSec: 14, auraWin: 8, auraLose: 0, coinsWin: 7 },
+  medium: { label: 'Medium', timerSec: 11, auraWin: 15, auraLose: 0, coinsWin: 12 },
+  hard: { label: 'Hard', timerSec: 9, auraWin: 28, auraLose: 0, coinsWin: 22 },
+  super_hard: { label: 'Super Hard', timerSec: 8, auraWin: 42, auraLose: 0, coinsWin: 32 },
 };
 
 /**
@@ -1140,17 +1180,578 @@ export const pickQuestion = (
   usedIds: string[],
   seedOffset = 0
 ): QuizQuestion => {
-  const exactPool = QUIZ_BANK.filter(
-    (q) => q.topic === topic && q.difficulty === difficulty && !usedIds.includes(q.id)
-  );
-  const fallbackPool =
-    exactPool.length > 0
-      ? exactPool
-      : QUIZ_BANK.filter((q) => q.topic === topic && !usedIds.includes(q.id));
-  const pool = fallbackPool.length > 0 ? fallbackPool : QUIZ_BANK;
-  const picked = pool[Math.abs(seedOffset) % pool.length];
-  if (!picked) {
-    throw new Error('Quiz bank cannot be empty');
+  const curated = QUIZ_BANK.filter((q) => q.topic === topic && q.difficulty === difficulty);
+  const total = curated.length + VAULT_FACT_PER_BUCKET;
+  const usedSet = new Set(usedIds);
+  const step = coprimeStep(total);
+  const start = ((Math.trunc(seedOffset) % total) + total) % total;
+
+  for (let k = 0; k < total; k += 1) {
+    const idx = (start + k * step) % total;
+    if (idx < curated.length) {
+      const c = curated[idx]!;
+      if (!usedSet.has(c.id)) return c;
+    } else {
+      const vIdx = idx - curated.length;
+      const vId = `qv_f_${topic}_${difficulty[0]}_${vIdx}`;
+      if (!usedSet.has(vId)) {
+        return getVaultFactQuestion(topic, difficulty, vIdx).en;
+      }
+    }
   }
-  return picked;
+  return getVaultFactQuestion(topic, difficulty, start % VAULT_FACT_PER_BUCKET).en;
+};
+
+// ================= OPEN VIBE QUIZ BANK ("Kiểu Mở — Mọi đáp án hợp lý & cộng nhẹ SM") =================
+
+export const OPEN_VIBE_BANK: OpenVibeQuestion[] = [
+  // LIFESTYLE (3)
+  {
+    id: 'ov_life_1',
+    topic: 'lifestyle',
+    prompt: 'Rain suddenly drizzles onto the cobblestone street right before showtime. Your move?',
+    options: [
+      { text: 'Duck under a warm café awning with an oat latte', styleTag: 'cozy', smGain: 18, note: 'Cozy main-character composure!' },
+      { text: 'Keep strutting—wet pavement doubles as a mirror', styleTag: 'elegant', smGain: 20, note: 'Pure editorial confidence!' },
+      { text: 'Pop headphones on and turn raindrops into a lo-fi video', styleTag: 'daily', smGain: 16, note: 'Effortless everyday aura.' },
+      { text: 'Strike a dramatic matrix pose in the puddle', styleTag: 'avant_garde', smGain: 19, note: 'Street photographers love chaos!' },
+    ],
+  },
+  {
+    id: 'ov_life_2',
+    topic: 'lifestyle',
+    prompt: 'Milo hands you a mystery signature drink before your walk. Which cup fits your energy?',
+    options: [
+      { text: 'Double-shot iced americano in a minimalist cup', styleTag: 'daily', smGain: 17, note: 'Crisp, clean, unstoppable.' },
+      { text: 'Brown-sugar boba with extra pearls', styleTag: 'y2k', smGain: 19, note: 'Sweet pop-idol fuel!' },
+      { text: 'Lavender honey matcha in vintage ceramic', styleTag: 'vintage', smGain: 18, note: 'Warm nostalgic charm.' },
+      { text: 'Neon blue spirulina tonic with dry-ice mist', styleTag: 'cyber', smGain: 20, note: 'Futuristic potion buff!' },
+    ],
+  },
+  {
+    id: 'ov_life_3',
+    topic: 'lifestyle',
+    prompt: 'Someone steps onto the block wearing almost the exact same color palette as you!',
+    options: [
+      { text: 'Fist-bump them—twinning doubles the street presence', styleTag: 'hiphop', smGain: 19, note: 'Instant duo swagger!' },
+      { text: 'Roll sleeves & tilt hat for a custom silhouette', styleTag: 'daily', smGain: 17, note: 'Smart styling pivot.' },
+      { text: 'Challenge them to an impromptu crosswalk walk-off', styleTag: 'y2k', smGain: 20, note: 'Crowd gathers immediately!' },
+      { text: 'Give a serene nod and glide right past', styleTag: 'elegant', smGain: 18, note: 'Unbothered luxury.' },
+    ],
+  },
+  // CULTURE (3)
+  {
+    id: 'ov_cult_1',
+    topic: 'culture',
+    prompt: 'You pass an open-air night market glowing with lanterns. What detail catches your eye?',
+    options: [
+      { text: 'Hand-woven bamboo hats and embroidered silk', styleTag: 'vintage', smGain: 20, note: 'Timeless heritage craft!' },
+      { text: 'A street mural mixing calligraphy with graffiti', styleTag: 'hiphop', smGain: 18, note: 'Old soul meets street pulse.' },
+      { text: 'Velvet theater curtains framing a jazz quartet', styleTag: 'elegant', smGain: 19, note: 'Velvet nocturnal glamour.' },
+      { text: 'A quirky sculptor folding neon paper cranes', styleTag: 'avant_garde', smGain: 17, note: 'Playful gallery spirit.' },
+    ],
+  },
+  {
+    id: 'ov_cult_2',
+    topic: 'culture',
+    prompt: 'A museum curator asks what era inspires your silhouette today:',
+    options: [
+      { text: '1970s vinyl soul & warm corduroy', styleTag: 'vintage', smGain: 19, note: 'Golden analog warmth!' },
+      { text: 'Year 3026 Tokyo neon subway', styleTag: 'cyber', smGain: 19, note: 'Tomorrow arrived early.' },
+      { text: 'Timeless midnight gala couture', styleTag: 'elegant', smGain: 20, note: 'Museum-worthy poise.' },
+      { text: ' Cozy Sunday morning sketchbook', styleTag: 'cozy', smGain: 16, note: 'Gentle artistic soul.' },
+    ],
+  },
+  {
+    id: 'ov_cult_3',
+    topic: 'culture',
+    prompt: 'If your outfit had a backing soundtrack while entering the venue, what plays?',
+    options: [
+      { text: 'orchestral strings with a heavy 808 bass drop', styleTag: 'hiphop', smGain: 20, note: 'Cinema meets street!' },
+      { text: 'Crackling French vinyl chanson', styleTag: 'vintage', smGain: 18, note: 'Effortless Paris nostalgia.' },
+      { text: 'Glitchy hyperpop synth arpeggios', styleTag: 'y2k', smGain: 19, note: 'Pure Y2K electricity!' },
+      { text: 'Acoustic guitar and soft rain ambience', styleTag: 'cozy', smGain: 16, note: 'Soothing calm aura.' },
+    ],
+  },
+  // LANGUAGE & MEMES (3)
+  {
+    id: 'ov_lang_1',
+    topic: 'language',
+    prompt: 'Your street snap goes viral on Reddit! What caption do you drop in the thread?',
+    options: [
+      { text: '"Woke up like this (after 45 minutes in front of the mirror)"', styleTag: 'daily', smGain: 18, note: 'Relatable honesty wins upvotes!' },
+      { text: '"Duct-taped banana for scale."', styleTag: 'avant_garde', smGain: 20, note: 'Peak Reddit culture!' },
+      { text: '"+10,000 Aura, zero notes."', styleTag: 'hiphop', smGain: 19, note: 'Short, punchy, iconic.' },
+      { text: '"Cozy maxxing in my own lane."', styleTag: 'cozy', smGain: 17, note: 'Wholesome top comment!' },
+    ],
+  },
+  {
+    id: 'ov_lang_2',
+    topic: 'language',
+    prompt: 'A streamer points a mic at you: "Describe your fit in two words!"',
+    options: [
+      { text: '"Main Character."', styleTag: 'y2k', smGain: 19, note: 'Chat spams W!' },
+      { text: '"Calculated Chaos."', styleTag: 'avant_garde', smGain: 20, note: 'Critics furiously taking notes!' },
+      { text: '"Quiet Luxury."', styleTag: 'elegant', smGain: 18, note: 'Classy & sharp.' },
+      { text: '"Comfy Core."', styleTag: 'cozy', smGain: 17, note: 'Unbeatable comfort energy.' },
+    ],
+  },
+  {
+    id: 'ov_lang_3',
+    topic: 'language',
+    prompt: 'AutoMod flags your outfit for "excessive drip." How do you reply?',
+    options: [
+      { text: 'Send a pixel sunglasses Deal-With-It GIF', styleTag: 'cyber', smGain: 20, note: 'Firewall bypassed with style!' },
+      { text: 'Politely cite Rule 4: Fashion Is Art', styleTag: 'elegant', smGain: 18, note: 'Distinguished rebuttal.' },
+      { text: 'Post a 360 fit-check spin video', styleTag: 'hiphop', smGain: 19, note: 'Undeniable proof!' },
+      { text: 'Offer AutoMod a warm cup of chamomile tea', styleTag: 'cozy', smGain: 17, note: 'Peace restored.' },
+    ],
+  },
+  // SCIENCE & TECH (3)
+  {
+    id: 'ov_sci_1',
+    topic: 'science',
+    prompt: 'A wearable-tech lab offers to upgrade one hidden feature on your clothes:',
+    options: [
+      { text: 'Reactive LED seams that pulse to BPM', styleTag: 'cyber', smGain: 20, note: 'High-voltage runway tech!' },
+      { text: 'Self-steaming wrinkle-proof silk fibers', styleTag: 'elegant', smGain: 18, note: 'Crisp tailoring forever.' },
+      { text: 'Climate-adaptive cozy thermal weave', styleTag: 'cozy', smGain: 17, note: 'Perfect 22°C comfort.' },
+      { text: 'Holographic prism dye that shifts with viewing angle', styleTag: 'avant_garde', smGain: 19, note: 'Optical physics flex!' },
+    ],
+  },
+  {
+    id: 'ov_sci_2',
+    topic: 'science',
+    prompt: 'Stage lights heat the runway to 32°C. What is your tactical cool-down secret?',
+    options: [
+      { text: 'Breathable linen & relaxed silhouette airflow', styleTag: 'daily', smGain: 18, note: 'Thermodynamics win!' },
+      { text: 'Built-in micro-fan hidden inside the collar', styleTag: 'cyber', smGain: 20, note: 'Cybernetic breeze!' },
+      { text: 'Iced boba hydration right until curtain call', styleTag: 'y2k', smGain: 18, note: 'Delicious cooling strategy.' },
+      { text: 'Ice-cold gaze that drops room temperature by 5 degrees', styleTag: 'elegant', smGain: 19, note: 'Sheer supermodel aura!' },
+    ],
+  },
+  {
+    id: 'ov_sci_3',
+    topic: 'science',
+    prompt: 'What geometric principle defines your look today?',
+    options: [
+      { text: 'Asymmetric origami fractals', styleTag: 'avant_garde', smGain: 20, note: 'Mathematically mesmerizing!' },
+      { text: 'Golden-ratio tailored lapels', styleTag: 'elegant', smGain: 19, note: ' Fibonacci perfection.' },
+      { text: 'Oversized street proportions & chunky base', styleTag: 'hiphop', smGain: 18, note: ' rock-solid silhouette.' },
+      { text: 'Clean parallel minimalist lines', styleTag: 'daily', smGain: 17, note: 'Timeless simplicity.' },
+    ],
+  },
+  // POP (3)
+  {
+    id: 'ov_pop_1',
+    topic: 'pop',
+    prompt: 'Zara Lens shouts: "Three seconds before the billboard camera fires—give me a signature move!"',
+    options: [
+      { text: 'Over-the-shoulder glance with a subtle smirk', styleTag: 'elegant', smGain: 19, note: 'Magazine cover locked!' },
+      { text: 'Peace sign + playful Y2K wink', styleTag: 'y2k', smGain: 20, note: 'Instant idol poster!' },
+      { text: 'Hands in pockets, chin up, zero-effort cool', styleTag: 'hiphop', smGain: 18, note: 'Streetwear lookbook gold.' },
+      { text: 'Mid-stride candid laugh looking away', styleTag: 'daily', smGain: 17, note: 'Natural & magnetic.' },
+    ],
+  },
+  {
+    id: 'ov_pop_2',
+    topic: 'pop',
+    prompt: 'You get invited to the VIP afterparty! Which corner of the room is yours?',
+    options: [
+      { text: 'Right next to the DJ booth speakers', styleTag: 'hiphop', smGain: 19, note: 'Bass-boosted presence!' },
+      { text: 'The neon photobooth trading stickers', styleTag: 'y2k', smGain: 20, note: 'Everyone wants a selfie!' },
+      { text: 'Velvet balcony overlooking the skyline', styleTag: 'elegant', smGain: 19, note: 'Mysterious VIP aura.' },
+      { text: 'Quiet sofa corner rating everyone’s shoes', styleTag: 'cozy', smGain: 17, note: 'True insider energy.' },
+    ],
+  },
+  {
+    id: 'ov_pop_3',
+    topic: 'pop',
+    prompt: 'A fan asks for your #1 fashion rule:',
+    options: [
+      { text: '"Wear the weirdest piece in your closet with 100% conviction."', styleTag: 'avant_garde', smGain: 20, note: 'Icon behavior!' },
+      { text: '"Comfort first—if you feel good, you glow."', styleTag: 'cozy', smGain: 18, note: 'Undeniable truth.' },
+      { text: '"One vintage piece gives every outfit a soul."', styleTag: 'vintage', smGain: 19, note: 'Storytelling through cloth.' },
+      { text: '"More sparkle. Always more sparkle."', styleTag: 'y2k', smGain: 19, note: 'Blinding star power!' },
+    ],
+  },
+  // ANIMALS & NATURE (3)
+  {
+    id: 'ov_ani_1',
+    topic: 'animals',
+    prompt: 'A stray tuxedo cat trots onto the sidewalk and sits directly in front of your shoes!',
+    options: [
+      { text: 'Crouch carefully (creasing zero fabric) for chin scratches', styleTag: 'cozy', smGain: 20, note: 'Feline blessing acquired!' },
+      { text: 'Pose together—the cat matches the monochrome palette', styleTag: 'elegant', smGain: 19, note: 'Vogue feline edition!' },
+      { text: 'Salute the little fur-boss and share good vibes', styleTag: 'daily', smGain: 17, note: 'Wholesome street karma.' },
+      { text: 'Declare the cat your artistic creative director', styleTag: 'avant_garde', smGain: 19, note: 'Purr-fect avant-garde muse!' },
+    ],
+  },
+  {
+    id: 'ov_ani_2',
+    topic: 'animals',
+    prompt: 'Which creature best mirrors your runway walk spirit?',
+    options: [
+      { text: 'A proud peacock fanning iridescent feathers', styleTag: 'avant_garde', smGain: 20, note: 'Unmissable plumage!' },
+      { text: 'A sleek black panther gliding in silence', styleTag: 'elegant', smGain: 19, note: 'Liquid grace.' },
+      { text: 'A chill capybara balancing an orange on its head', styleTag: 'cozy', smGain: 19, note: 'Supreme unbothered peace!' },
+      { text: 'A neon jellyfish drifting through deep space', styleTag: 'cyber', smGain: 18, note: 'Bioluminescent drip!' },
+    ],
+  },
+  {
+    id: 'ov_ani_3',
+    topic: 'animals',
+    prompt: 'Cherry blossom petals blow across the avenue! How do you play the moment?',
+    options: [
+      { text: 'Catch one on your sleeve like a pastel brooch', styleTag: 'cozy', smGain: 19, note: 'Nature accessories for free!' },
+      { text: 'Spin once so the petals swirl around your coat', styleTag: 'y2k', smGain: 20, note: 'Anime opening unlocked!' },
+      { text: 'Keep walking slow-mo straight through the breeze', styleTag: 'vintage', smGain: 18, note: 'Cinematic golden hour.' },
+      { text: 'Snap a crisp macro shot before stepping on stage', styleTag: 'daily', smGain: 17, note: 'Aesthetic eye.' },
+    ],
+  },
+  // FASHION (3)
+  {
+    id: 'ov_fash_1',
+    topic: 'fashion',
+    prompt: 'Prof. Hoot adjusts his spectacles: "What makes an outfit truly unforgettable?"',
+    options: [
+      { text: 'A fearless silhouette nobody saw coming', styleTag: 'avant_garde', smGain: 20, note: 'High-fashion bravery!' },
+      { text: 'Impeccable proportion and texture contrast', styleTag: 'elegant', smGain: 20, note: 'Tailoring mastery!' },
+      { text: 'Nostalgic pieces remixed with modern swagger', styleTag: 'vintage', smGain: 19, note: 'Timeless remix!' },
+      { text: 'Looking completely natural in your own skin', styleTag: 'daily', smGain: 18, note: 'Authentic confidence!' },
+    ],
+  },
+  {
+    id: 'ov_fash_2',
+    topic: 'fashion',
+    prompt: 'Five minutes to curtain call—you can add one final invisible touch:',
+    options: [
+      { text: 'A spritz of smoky cedar & espresso parfum', styleTag: 'vintage', smGain: 18, note: 'Rich atmospheric trail.' },
+      { text: 'Tucking one hem slightly for effortless asymmetry', styleTag: 'avant_garde', smGain: 19, note: 'Stylist secret move!' },
+      { text: 'Polishing shoe tips till they reflect stage lights', styleTag: 'elegant', smGain: 19, note: 'Details win crowns.' },
+      { text: 'Deep breath, loose shoulders, big smile', styleTag: 'daily', smGain: 17, note: 'Ready to shine.' },
+    ],
+  },
+  {
+    id: 'ov_fash_3',
+    topic: 'fashion',
+    prompt: 'When the three Runway Judges stare you down at the end of the catwalk, you:',
+    options: [
+      { text: 'Hold fierce eye contact for two full beats', styleTag: 'hiphop', smGain: 20, note: 'Power move!' },
+      { text: 'Hit a crisp geometric editorial pose', styleTag: 'avant_garde', smGain: 20, note: 'Sculptural perfection!' },
+      { text: 'Give a regal slow-motion head tilt', styleTag: 'elegant', smGain: 19, note: 'Royalty on stage.' },
+      { text: 'Flash a warm wink that wins the crowd', styleTag: 'y2k', smGain: 19, note: 'Audience goes wild!' },
+    ],
+  },
+];
+
+// ================= TRUE / FALSE RAPID BANK ("Kiểu Đúng / Sai — Chuỗi CSC & CSN Balatro") =================
+
+export const TRUE_FALSE_BANK: TrueFalseQuestion[] = [
+  // LIFESTYLE (5)
+  {
+    id: 'tf_life_1',
+    topic: 'lifestyle',
+    statement: 'Light-roast coffee beans actually retain slightly MORE caffeine by volume than dark-roast beans.',
+    answer: true,
+    funFact: 'Dark roasting puffs beans larger, making each scoop slightly less dense than light roast!',
+  },
+  {
+    id: 'tf_life_2',
+    topic: 'lifestyle',
+    statement: 'Matcha green tea is made by steeping whole tea leaves and throwing the leaves away.',
+    answer: false,
+    funFact: 'With matcha, shade-grown leaves are stone-ground into powder so you drink the entire leaf!',
+  },
+  {
+    id: 'tf_life_3',
+    topic: 'lifestyle',
+    statement: 'Boba tapioca pearls are traditionally made from cassava root starch.',
+    answer: true,
+    funFact: 'Cassava root starch gives boba pearls their signature chewy "QQ" bounce!',
+  },
+  {
+    id: 'tf_life_4',
+    topic: 'lifestyle',
+    statement: 'Putting wet leather shoes directly on a hot radiator is the safest way to dry them.',
+    answer: false,
+    funFact: 'Direct heat cracks leather! Stuffing them with newspaper at room temperature saves the grain.',
+  },
+  {
+    id: 'tf_life_5',
+    topic: 'lifestyle',
+    statement: 'Bamboo fabric and linen are both naturally breathable plant-derived fibers.',
+    answer: true,
+    funFact: 'Linen comes from flax stems, making it a warm-weather street staple for millennia.',
+  },
+  // CULTURE (5)
+  {
+    id: 'tf_cult_1',
+    topic: 'culture',
+    statement: 'Hue’s famous "Nón Bài Thơ" conical hats hide woven poetry visible only when held toward light.',
+    answer: true,
+    funFact: 'Artisans sandwich delicate paper verses between two translucent layers of palm leaves!',
+  },
+  {
+    id: 'tf_cult_2',
+    topic: 'culture',
+    statement: 'Vincent van Gogh sold hundreds of expensive paintings during his lifetime and lived like royalty.',
+    answer: false,
+    funFact: 'He famously sold almost nothing while alive—fame exploded only after his letters and works spread.',
+  },
+  {
+    id: 'tf_cult_3',
+    topic: 'culture',
+    statement: 'In Victorian England, wealthy elites literally rented fresh pineapples just to flex at parties.',
+    answer: true,
+    funFact: 'A single imported pineapple could cost thousands in today’s money, so hosts rented them for clout!',
+  },
+  {
+    id: 'tf_cult_4',
+    topic: 'culture',
+    statement: 'Origami paper folding originated in ancient Rome to wrap gladiator helmets.',
+    answer: false,
+    funFact: 'Origami ("ori" = folding, "kami" = paper) developed in Japan alongside ceremonial paper arts.',
+  },
+  {
+    id: 'tf_cult_5',
+    topic: 'culture',
+    statement: 'The Mona Lisa has no clearly visible eyebrows in her current Louvre portrait.',
+    answer: true,
+    funFact: 'Centuries of cleaning and fading dissolved the delicate top glaze strokes of her brows!',
+  },
+  // LANGUAGE & MEMES (5)
+  {
+    id: 'tf_lang_1',
+    topic: 'language',
+    statement: 'Maurizio Cattelan’s viral artwork "Comedian" was literally a real banana duct-taped to a wall.',
+    answer: true,
+    funFact: 'Editions of the duct-taped banana sold for six and even seven figures at auction!',
+  },
+  {
+    id: 'tf_lang_2',
+    topic: 'language',
+    statement: 'In gaming & internet slang, calling someone an "NPC" means they are the boldest main character.',
+    answer: false,
+    funFact: 'NPC ("Non-Playable Character") jokes about robotic background behavior, the opposite of main-character aura!',
+  },
+  {
+    id: 'tf_lang_3',
+    topic: 'language',
+    statement: 'The word "denim" comes from the French fabric phrase "serge de Nîmes" (from Nîmes).',
+    answer: true,
+    funFact: '"De Nîmes" blended into "denim," while "jeans" came from sailors of Genoa ("Gênes")!',
+  },
+  {
+    id: 'tf_lang_4',
+    topic: 'language',
+    statement: '"Touching grass" online means buying an expensive artificial golf lawn inside your bedroom.',
+    answer: false,
+    funFact: 'It means logging off the screen and stepping outside into the real world!',
+  },
+  {
+    id: 'tf_lang_5',
+    topic: 'language',
+    statement: 'The Japanese loanword "tsundere" describes someone icy at first who reveals a warm soft side.',
+    answer: true,
+    funFact: 'From "tsuntsun" (aloof/prickly) + "deredere" (lovestruck/sweet)!',
+  },
+  // SCIENCE & TECH (5)
+  {
+    id: 'tf_sci_1',
+    topic: 'science',
+    statement: 'Octopuses have three hearts and copper-rich blue blood.',
+    answer: true,
+    funFact: 'Two hearts pump blood through the gills while the third circulates it to the body!',
+  },
+  {
+    id: 'tf_sci_2',
+    topic: 'science',
+    statement: 'Diamonds and pencil graphite are both made purely of carbon atoms.',
+    answer: true,
+    funFact: 'Only their crystal lattice arrangement differs—3D tetrahedral diamond vs layered sheets of graphite!',
+  },
+  {
+    id: 'tf_sci_3',
+    topic: 'science',
+    statement: 'Sound travels much faster through outer-space vacuum than through ocean water.',
+    answer: false,
+    funFact: 'Sound cannot travel through a vacuum at all, and moves ~4.3× faster in water than in air!',
+  },
+  {
+    id: 'tf_sci_4',
+    topic: 'science',
+    statement: 'Morpho butterfly wings get their electric blue glow from microscopic nano-structures, not blue pigment.',
+    answer: true,
+    funFact: 'Structural coloration bends light waves like holographic techwear fabric!',
+  },
+  {
+    id: 'tf_sci_5',
+    topic: 'science',
+    statement: 'A single bolt of lightning is cooler than boiling water.',
+    answer: false,
+    funFact: 'Lightning superheats air to ~30,000 K—about five times hotter than the sun’s surface!',
+  },
+  // POP (5)
+  {
+    id: 'tf_pop_1',
+    topic: 'pop',
+    statement: 'Electronic duo Daft Punk famously performed in futuristic robot helmets for over twenty years.',
+    answer: true,
+    funFact: 'Their LED and chrome helmets became icons of Y2K and cyber stage fashion!',
+  },
+  {
+    id: 'tf_pop_2',
+    topic: 'pop',
+    statement: 'Lady Gaga once wore an actual dress made of raw beef to the 2010 MTV Video Music Awards.',
+    answer: true,
+    funFact: 'The meat dress was later preserved by taxidermists as jerky for museum display!',
+  },
+  {
+    id: 'tf_pop_3',
+    topic: 'pop',
+    statement: 'The Met Gala is held every winter inside an underground subway station in Tokyo.',
+    answer: false,
+    funFact: 'It takes place on the first Monday in May at New York’s Metropolitan Museum of Art!',
+  },
+  {
+    id: 'tf_pop_4',
+    topic: 'pop',
+    statement: 'Esports legend Faker and T1 have won multiple League of Legends World Championships.',
+    answer: true,
+    funFact: 'The black-and-red T1 jacket is practically esports royalty armor!',
+  },
+  {
+    id: 'tf_pop_5',
+    topic: 'pop',
+    statement: 'Vinyl records spin at zero RPM because a laser reads them without moving.',
+    answer: false,
+    funFact: 'Classic LPs spin physically at 33⅓ or 45 RPM under a diamond stylus needle!',
+  },
+  // ANIMALS (5)
+  {
+    id: 'tf_ani_1',
+    topic: 'animals',
+    statement: 'Flamingo chicks hatch with grey-white feathers and turn pink only from pigments in their food.',
+    answer: true,
+    funFact: 'Carotenoids in algae and brine shrimp dye their plumage vibrant coral-pink!',
+  },
+  {
+    id: 'tf_ani_2',
+    topic: 'animals',
+    statement: 'Sea otters hold paws while sleeping on water so they don’t drift apart in the current.',
+    answer: true,
+    funFact: 'They even wrap themselves in kelp blankets like floating cozy rafts!',
+  },
+  {
+    id: 'tf_ani_3',
+    topic: 'animals',
+    statement: 'Wombats are famous for producing cube-shaped poop so it doesn’t roll off rocks.',
+    answer: true,
+    funFact: 'That quirky digestive physics won scientists an Ig Nobel Prize!',
+  },
+  {
+    id: 'tf_ani_4',
+    topic: 'animals',
+    statement: 'Chameleons change color exclusively to turn invisible against plaid tartan curtains.',
+    answer: false,
+    funFact: 'They shift nanocrystals in their skin mainly to regulate temperature and signal mood/rivals!',
+  },
+  {
+    id: 'tf_ani_5',
+    topic: 'animals',
+    statement: 'Male peacocks—not peahens—grow the giant iridescent tail train with eye-spots.',
+    answer: true,
+    funFact: 'Nature’s ultimate runway flex!',
+  },
+  // FASHION (5)
+  {
+    id: 'tf_fash_1',
+    topic: 'fashion',
+    statement: 'High-heeled shoes were worn centuries ago by Persian horseback riders to lock boots into stirrups.',
+    answer: true,
+    funFact: 'European aristocrats later adopted Persian riding heels as a status symbol!',
+  },
+  {
+    id: 'tf_fash_2',
+    topic: 'fashion',
+    statement: 'The tiny pocket inside classic blue jeans was originally designed to hold a pocket watch.',
+    answer: true,
+    funFact: 'Levi Strauss introduced the watch pocket in the 1870s for cowboys and miners!',
+  },
+  {
+    id: 'tf_fash_3',
+    topic: 'fashion',
+    statement: ' Coco Chanel popularized the iconic "Little Black Dress" in the 1920s.',
+    answer: true,
+    funFact: 'Before the 1920s, black was largely reserved for formal mourning wear!',
+  },
+  {
+    id: 'tf_fash_4',
+    topic: 'fashion',
+    statement: 'Velvet fabric can only ever be woven out of recycled aluminum cans.',
+    answer: false,
+    funFact: 'Traditional luxury velvet was woven from pure silk threads with cut pile loops!',
+  },
+  {
+    id: 'tf_fash_5',
+    topic: 'fashion',
+    statement: 'Sneakers got their name because quiet rubber soles let wearers "sneak" silently compared to hard leather heels.',
+    answer: true,
+    funFact: 'Before rubber-soled Keds/plimsolls, dress shoes clicked loudly on every floor!',
+  },
+];
+
+export const pickOpenVibeQuestion = (
+  topic: QuizTopic,
+  usedIds: string[],
+  seedOffset = 0
+): OpenVibeQuestion => {
+  const curated = OPEN_VIBE_BANK.filter((q) => q.topic === topic);
+  const total = curated.length + VAULT_OV_PER_TOPIC;
+  const usedSet = new Set(usedIds);
+  const step = coprimeStep(total);
+  const start = ((Math.trunc(seedOffset) % total) + total) % total;
+
+  for (let k = 0; k < total; k += 1) {
+    const idx = (start + k * step) % total;
+    if (idx < curated.length) {
+      const c = curated[idx]!;
+      if (!usedSet.has(c.id)) return c;
+    } else {
+      const vIdx = idx - curated.length;
+      const vId = `qv_ov_${topic}_${vIdx}`;
+      if (!usedSet.has(vId)) {
+        return getVaultOpenVibeQuestion(topic, vIdx).en;
+      }
+    }
+  }
+  return getVaultOpenVibeQuestion(topic, start % VAULT_OV_PER_TOPIC).en;
+};
+
+export const pickTrueFalseQuestion = (
+  topic: QuizTopic,
+  usedIds: string[],
+  seedOffset = 0
+): TrueFalseQuestion => {
+  const curated = TRUE_FALSE_BANK.filter((q) => q.topic === topic);
+  const total = curated.length + VAULT_TF_PER_TOPIC;
+  const usedSet = new Set(usedIds);
+  const step = coprimeStep(total);
+  const start = ((Math.trunc(seedOffset) % total) + total) % total;
+
+  for (let k = 0; k < total; k += 1) {
+    const idx = (start + k * step) % total;
+    if (idx < curated.length) {
+      const c = curated[idx]!;
+      if (!usedSet.has(c.id)) return c;
+    } else {
+      const vIdx = idx - curated.length;
+      const vId = `qv_tf_${topic}_${vIdx}`;
+      if (!usedSet.has(vId)) {
+        return getVaultTrueFalseQuestion(topic, vIdx).en;
+      }
+    }
+  }
+  return getVaultTrueFalseQuestion(topic, start % VAULT_TF_PER_TOPIC).en;
 };

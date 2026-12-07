@@ -1,3 +1,5 @@
+export type Language = 'en' | 'vi';
+
 export type CharacterGender = 'male' | 'female';
 
 export type StyleTag =
@@ -61,7 +63,55 @@ export type QuizTopic =
   | 'animals'
   | 'fashion';
 
-export type QuizDifficulty = 'easy' | 'medium' | 'hard';
+export type QuizDifficulty = 'easy' | 'medium' | 'hard' | 'super_hard';
+
+export type QuizFormatMode = 'open' | 'true_false' | 'fact';
+
+export type OutfitUpgradeLevels = Record<ItemSlot, number>;
+
+export type GarmentElement =
+  | 'neon'
+  | 'water'
+  | 'electric'
+  | 'light'
+  | 'earth'
+  | 'sand'
+  | 'leaf'
+  | 'creature';
+
+export type OutfitSlotElements = Partial<Record<ItemSlot, GarmentElement>>;
+
+export type GarmentUpgradeEvent = {
+  slot: ItemSlot;
+  itemId: string;
+  itemName: string;
+  fromLevel: number;
+  toLevel: number;
+  tierLabel: string;
+  element: GarmentElement;
+};
+
+export type OpenVibeOption = {
+  text: string;
+  styleTag: StyleTag;
+  smGain: number;
+  note: string;
+};
+
+export type OpenVibeQuestion = {
+  id: string;
+  topic: QuizTopic;
+  prompt: string;
+  options: [OpenVibeOption, OpenVibeOption, OpenVibeOption, OpenVibeOption];
+};
+
+export type TrueFalseQuestion = {
+  id: string;
+  topic: QuizTopic;
+  statement: string;
+  answer: boolean;
+  funFact: string;
+};
 
 export type QuizQuestion = {
   id: string;
@@ -97,7 +147,9 @@ export type StreetNpc = {
   role: string;
   greeting: string;
   assetPath: string;
+  animStripPath: string;
   accentColor: string;
+  specialtyTopics: QuizTopic[];
 };
 
 export type JudgeId =
@@ -147,6 +199,66 @@ export type DailyTheme = {
   round2Amendment: DailyMemo;
   secretVacantR3: boolean;
   judges: [JudgeProfile, JudgeProfile, JudgeProfile];
+  roundPanels?: [
+    [JudgeProfile, JudgeProfile, JudgeProfile],
+    [JudgeProfile, JudgeProfile, JudgeProfile],
+    [JudgeProfile, JudgeProfile, JudgeProfile],
+  ];
+};
+
+export type QuizTallyTriggerKind =
+  | 'base'
+  | 'speed'
+  | 'combo'
+  | 'csc_chain'
+  | 'csn_chain'
+  | 'item_upgrade'
+  | 'item_chips'
+  | 'item_mult'
+  | 'item_xmult'
+  | 'item_coins'
+  | 'set_bonus'
+  | 'carry_buff'
+  | 'open_vibe'
+  | 'shield'
+  | 'exp_ascension'
+  | 'absurd_penalty'
+  | 'pity_bonus';
+
+export type QuizTallyStep = {
+  id: string;
+  kind: QuizTallyTriggerKind;
+  slot?: ItemSlot;
+  itemId?: string;
+  label: string;
+  badgeText: string;
+  chipsAfter: number;
+  multAfter: number;
+  coinsDelta: number;
+  accentColor: string;
+  upgradedToLevel?: number;
+  element?: GarmentElement;
+};
+
+export type QuizTallyBreakdown = {
+  quizMode: QuizFormatMode;
+  baseChips: number;
+  speedChips: number;
+  finalChips: number;
+  baseMult: number;
+  finalMult: number;
+  comboStreak: number;
+  cscBaseU1: number;
+  cscDiffD: number;
+  csnRatioQ: number;
+  upgradedSlots: GarmentUpgradeEvent[];
+  overdrive: boolean;
+  exponentialTriggered?: boolean;
+  absurdPenaltyTriggered?: boolean;
+  pityBonusTriggered?: boolean;
+  twistReasonEn?: string;
+  twistReasonVi?: string;
+  steps: QuizTallyStep[];
 };
 
 export type StreetQuizOutcome = {
@@ -158,6 +270,11 @@ export type StreetQuizOutcome = {
   auraDelta: number;
   coinsEarned: number;
   grantedBuff: AuraBuff | null;
+  timeRemainingSec?: number;
+  mode?: QuizFormatMode;
+  openSmGain?: number;
+  openStyleTag?: StyleTag;
+  outcomeRollSeed?: number;
 };
 
 export type OutfitEvalBreakdown = {
@@ -185,6 +302,16 @@ export type RunwayContestant = {
   hardAttemptCount: number;
   easyOnlyCount: number;
   wrongQuizCount: number;
+  slotLevels?: OutfitUpgradeLevels;
+  slotElements?: OutfitSlotElements;
+};
+
+export type JudgeSeatVerdict = {
+  judgeId: JudgeId;
+  judgeName: string;
+  judgeDelta: number;
+  stamp: string;
+  verdictLine: string;
 };
 
 export type ContestantRoundScore = {
@@ -199,15 +326,27 @@ export type ContestantRoundScore = {
   eliminated: boolean;
   stamp: string;
   verdictLine: string;
+  panelVerdicts?: [JudgeSeatVerdict, JudgeSeatVerdict, JudgeSeatVerdict];
 };
 
 export type RunwayRoundSummary = {
   roundNumber: 1 | 2 | 3;
   roundName: string;
   judge: JudgeProfile;
+  judges?: [JudgeProfile, JudgeProfile, JudgeProfile];
   remainingBefore: number;
   remainingAfter: number;
   standings: ContestantRoundScore[];
+};
+
+export type MysteryChestTier = 'common' | 'rare' | 'mythic';
+
+export type MysteryChestReward = {
+  chestIndex: 0 | 1 | 2;
+  tier: MysteryChestTier;
+  dropOddsPercent: number;
+  item: FashionItem | null;
+  bonusCoins: number;
 };
 
 export type RunwayResult = {
@@ -227,6 +366,9 @@ export type RunwayResult = {
   livingExpense: number;
   netCoinsChange: number;
   droppedItem: FashionItem | null;
+  victoryChestPending?: boolean;
+  slotLevels?: OutfitUpgradeLevels;
+  slotElements?: OutfitSlotElements;
   shareText: string;
 };
 

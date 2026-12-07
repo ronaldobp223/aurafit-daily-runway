@@ -7,11 +7,13 @@ import type { MouseEvent } from 'react';
 import {
   DEFAULT_FEMALE_OUTFIT,
   DEFAULT_STARTER_OUTFIT,
-  STYLE_LABELS,
 } from '../shared/fashionCatalog';
 import { getDailyThemeForDate, getUtcDateKey } from '../shared/gameEngine';
+import { getLocalizedStyle, getLocalizedThemeText } from '../shared/i18nCatalogVi';
 import { Avatar2D } from './components/Avatar2D';
 import { OptionalImg } from './components/OptionalImg';
+import { LanguageProvider, LanguageSwitcher } from './i18n/LanguageProvider';
+import { useLanguage } from './i18n/useLanguage';
 
 type SafeSplashMeta = {
   username: string;
@@ -58,10 +60,12 @@ const readSafeSplashMeta = (): SafeSplashMeta => {
 };
 
 export const Splash = () => {
+  const { lang, isVi } = useLanguage();
   const meta = readSafeSplashMeta();
   const todayTheme = getDailyThemeForDate(meta.dateKey);
   const editionNumber = meta.editionOverride ?? todayTheme.editionNumber;
-  const themeTitle = meta.titleOverride ?? todayTheme.title;
+  const rawTitle = meta.titleOverride ?? todayTheme.title;
+  const themeTitle = getLocalizedThemeText(rawTitle, todayTheme.subtitle, lang).title;
 
   const handleEnterGame = (e: MouseEvent<HTMLButtonElement>) => {
     try {
@@ -82,16 +86,27 @@ export const Splash = () => {
       <div className="relative z-10 max-w-md w-full pixel-panel bg-[#1e1b4b]/95 p-5 flex flex-col items-center text-center gap-3">
         <div className="w-full flex flex-wrap items-center justify-between gap-1.5">
           <span className="font-pixel px-2.5 py-1 rounded-xs border-2 border-[#18181b] text-[10px] font-black uppercase bg-amber-300 text-[#18181b] shadow-[2px_2px_0_#18181b]">
-            DAILY RUNWAY #{editionNumber}
+            {isVi ? `SÀN DIỄN NGÀY #${editionNumber}` : `DAILY RUNWAY #${editionNumber}`}
           </span>
-          <span className="font-pixel px-2.5 py-1 rounded-xs border border-amber-300/50 text-[10px] font-bold bg-[#0f172a] text-emerald-300">
-            ● {meta.stylistsToday > 0 ? `${meta.stylistsToday} STYLISTS LIVE` : '45 ITEMS • 90S PLAY'}
-          </span>
+          <div className="flex items-center gap-1.5">
+            <span className="font-pixel px-2 py-1 rounded-xs border border-amber-300/50 text-[10px] font-bold bg-[#0f172a] text-emerald-300">
+              ●{' '}
+              {meta.stylistsToday > 0
+                ? isVi
+                  ? `${meta.stylistsToday} STYLIST`
+                  : `${meta.stylistsToday} LIVE`
+                : isVi
+                  ? '45 MÓN • 90S'
+                  : '45 ITEMS • 90S'}
+            </span>
+            <LanguageSwitcher variant="dark" />
+          </div>
         </div>
 
         <h1 className="text-2xl font-black tracking-tight text-white">AuraFit: Daily Runway</h1>
         <p className="text-xs text-indigo-100">
-          Today&apos;s Theme: <span className="font-black text-amber-300">{themeTitle}</span>
+          {isVi ? 'Chủ đề hôm nay:' : "Today's Theme:"}{' '}
+          <span className="font-black text-amber-300">{themeTitle}</span>
         </p>
 
         <div className="my-1 flex items-center justify-center gap-4 px-4 py-2 rounded-sm border-2 border-amber-300/60 bg-[#0f172a]/85">
@@ -105,7 +120,7 @@ export const Splash = () => {
               key={s}
               className="font-pixel px-2.5 py-0.5 rounded-xs border border-amber-300/70 text-[10px] font-bold bg-[#0f172a] text-amber-200"
             >
-              ★ {STYLE_LABELS[s].name}
+              ★ {getLocalizedStyle(s, lang).name}
             </span>
           ))}
         </div>
@@ -118,10 +133,17 @@ export const Splash = () => {
               className="w-6 h-6 rounded-full border border-amber-300 bg-[#0f172a] object-contain shrink-0"
             />
           ) : null}
-          <p>
-            Hey <span className="font-black text-amber-300">u/{meta.username}</span>! Style Male or
-            Female fits, farm trivia Aura, and outsmart 10 chaotic Judges!
-          </p>
+          {isVi ? (
+            <p>
+              Chào <span className="font-black text-amber-300">u/{meta.username}</span>! Phối đồ
+              Nam/Nữ trước gương, săn Aura qua Quiz và chinh phục 10 Giám khảo khó tính!
+            </p>
+          ) : (
+            <p>
+              Hey <span className="font-black text-amber-300">u/{meta.username}</span>! Style Male or
+              Female fits, farm trivia Aura, and outsmart 10 chaotic Judges!
+            </p>
+          )}
         </div>
 
         <button
@@ -129,7 +151,7 @@ export const Splash = () => {
           onClick={handleEnterGame}
           className="pixel-btn font-pixel mt-1 w-full py-3 bg-amber-300 hover:bg-amber-200 text-[#18181b] font-black text-xs sm:text-sm cursor-pointer"
         >
-          ✨ ENTER CLOSET &amp; FARM AURA →
+          {isVi ? '✨ VÀO PHÒNG THỬ ĐỒ & SĂN AURA →' : '✨ ENTER CLOSET & FARM AURA →'}
         </button>
       </div>
     </div>
@@ -138,6 +160,8 @@ export const Splash = () => {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <Splash />
+    <LanguageProvider>
+      <Splash />
+    </LanguageProvider>
   </StrictMode>
 );

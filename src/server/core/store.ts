@@ -6,11 +6,14 @@ import {
   getFashionItem,
 } from '../../shared/fashionCatalog';
 import {
+  STARTING_PLAYER_COINS,
   applyQuizOutcome,
   buildRunwayOpponents,
   getDailyThemeForDate,
   getPracticeThemeByIndex,
   getUtcDateKey,
+  hashString,
+  rollThreeVictoryChests,
   simulateRunwayContest,
 } from '../../shared/gameEngine';
 import type {
@@ -20,6 +23,7 @@ import type {
   EquippedOutfit,
   InterventionAction,
   LeaderboardEntry,
+  MysteryChestReward,
   OpponentCloneRecord,
   PlayerProfile,
   RunwayResult,
@@ -28,7 +32,7 @@ import type {
 import { POST_META_HASH, ensurePinnedRunwayThread } from './post';
 
 const PROFILES_HASH = 'af:profiles';
-const STARTING_COINS = 120;
+const STARTING_COINS = STARTING_PLAYER_COINS;
 
 type StoredProfile = {
   username: string;
@@ -47,6 +51,7 @@ type StoredProfile = {
   activeFlair: string | null;
   snoovatarUrl: string | null;
   lastShareText: string;
+  pendingChestSeed?: number | null;
 };
 
 type LeaderboardMeta = {
@@ -166,6 +171,8 @@ const parseProfile = (raw: string | undefined, username: string, todayKey: strin
         context.snoovatar ??
         (typeof parsed.snoovatarUrl === 'string' ? parsed.snoovatarUrl : null),
       lastShareText: typeof parsed.lastShareText === 'string' ? parsed.lastShareText : '',
+      pendingChestSeed:
+        typeof parsed.pendingChestSeed === 'number' ? parsed.pendingChestSeed : null,
     };
   } catch {
     return empty;
@@ -393,6 +400,7 @@ export const completeRunAndPersist = async (params: {
   quizOutcomes: StreetQuizOutcome[];
   intervention?: InterventionAction;
   practiceIndex?: number | null;
+  runSeed?: number;
 }): Promise<{
   result: RunwayResult;
   profile: PlayerProfile;
@@ -409,7 +417,7 @@ export const completeRunAndPersist = async (params: {
   const activeGender: CharacterGender =
     params.gender === 'male' || params.gender === 'female' ? params.gender : profile.gender;
   profile.gender = activeGender;
-  const safeOutcomes = params.quizOutcomes.slice(0, 3);
+  const safeOutcomes = params.quizOutcomes.slice(0, 8);
   const intervention: InterventionAction =
     params.intervention === 'appeal' ||
     params.intervention === 'coffee_fee' ||
@@ -435,12 +443,20 @@ export const completeRunAndPersist = async (params: {
     unlockedItemIds: profile.unlockedItemIds,
     currentCoins: profile.coins,
     intervention,
+    ...(typeof params.runSeed === 'number' ? { runSeed: params.runSeed } : {}),
   });
 
-  // Always grant coins, wardrobe drops & save equipped fit so Practice Vault helps build wardrobe
+  // Always grant coins, save equipped fit, and stage 3-Chest Victory pick when finalRank === 1!
   profile.coins = Math.max(0, profile.coins + result.netCoinsChange);
   profile.equipped = safeEquipped;
   profile.lastShareText = result.shareText;
+  if (result.finalRank === 1) {
+    profile.pendingChestSeed = hashString(
+      `chest:${params.dateKey}:${params.username}:${profile.runsToday}:${Date.now()}`
+    );
+  } else {
+    profile.pendingChestSeed = null;
+  }
 
   if (result.droppedItem && !profile.unlockedItemIds.includes(result.droppedItem.id)) {
     profile.unlockedItemIds.push(result.droppedItem.id);
@@ -554,6 +570,50 @@ export const completeRunAndPersist = async (params: {
     profile: toPublicProfile(profile),
     leaderboard,
     pulse,
+  };
+};
+
+export const claimVictoryChest = async (params: {
+  actorKey: string;
+  username: string;
+  dateKey: string;
+  chestIndex: 0 | 1 | 2;
+}): Promise<{
+  chosen: MysteryChestReward;
+  allChests: [MysteryChestReward, MysteryChestReward, MysteryChestReward];
+  profile: PlayerProfile;
+}> => {
+  const profile = await loadStoredProfileWithMigration(
+    params.actorKey,
+    params.username,
+    params.dateKey
+  );
+  const seed =
+    profile.pendingChestSeed ??
+    hashString(`chest-fallback:${params.dateKey}:${params.username}:${Date.now()}`);
+  const allChests = rollThreeVictoryChests(profile.unlockedItemIds, seed);
+  const safeIdx: 0 | 1 | 2 =
+    params.chestIndex === 0 || params.chestIndex === 1 || params.chestIndex === 2
+      ? params.chestIndex
+      : 0;
+  const chosen = allChests[safeIdx];
+
+  if (chosen.item && !profile.unlockedItemIds.includes(chosen.item.id)) {
+    profile.unlockedItemIds.push(chosen.item.id);
+  }
+  if (chosen.bonusCoins > 0) {
+    profile.coins += chosen.bonusCoins;
+  }
+  profile.pendingChestSeed = null;
+
+  await redis.hSet(PROFILES_HASH, {
+    [params.actorKey]: JSON.stringify(profile),
+  });
+
+  return {
+    chosen,
+    allChests,
+    profile: toPublicProfile(profile),
   };
 };
 

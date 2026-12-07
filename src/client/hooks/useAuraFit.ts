@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type {
   BuyItemResponse,
+  ClaimChestResponse,
   CompleteRunResponse,
   InitResponse,
   SaveOutfitResponse,
@@ -13,6 +14,7 @@ import type {
   EquippedOutfit,
   InterventionAction,
   LeaderboardEntry,
+  MysteryChestReward,
   OpponentCloneRecord,
   PlayerProfile,
   RunwayResult,
@@ -128,7 +130,8 @@ export const useAuraFit = () => {
       quizOutcomes: StreetQuizOutcome[],
       intervention: InterventionAction = 'none',
       gender?: CharacterGender,
-      practiceIndex: number | null = null
+      practiceIndex: number | null = null,
+      runSeed?: number
     ): Promise<RunwayResult | null> => {
       setBusy(true);
       setError(null);
@@ -136,7 +139,14 @@ export const useAuraFit = () => {
         const res = await fetch('/api/run/complete', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ equipped, gender, quizOutcomes, intervention, practiceIndex }),
+          body: JSON.stringify({
+            equipped,
+            gender,
+            quizOutcomes,
+            intervention,
+            practiceIndex,
+            ...(typeof runSeed === 'number' ? { runSeed } : {}),
+          }),
         });
         const data = (await res.json()) as CompleteRunResponse | { status: 'error'; message: string };
         if (!res.ok || data.status === 'error') {
@@ -148,6 +158,37 @@ export const useAuraFit = () => {
         return data.result;
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Failed to score runway');
+        return null;
+      } finally {
+        setBusy(false);
+      }
+    },
+    []
+  );
+
+  const claimChest = useCallback(
+    async (
+      chestIndex: 0 | 1 | 2
+    ): Promise<{
+      chosen: MysteryChestReward;
+      allChests: [MysteryChestReward, MysteryChestReward, MysteryChestReward];
+    } | null> => {
+      setBusy(true);
+      setError(null);
+      try {
+        const res = await fetch('/api/run/claim-chest', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ chestIndex }),
+        });
+        const data = (await res.json()) as ClaimChestResponse | { status: 'error'; message: string };
+        if (!res.ok || data.status === 'error') {
+          throw new Error(data.status === 'error' ? data.message : 'Could not open chest');
+        }
+        setProfile(data.profile);
+        return { chosen: data.chosen, allChests: data.allChests };
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Chest claim failed');
         return null;
       } finally {
         setBusy(false);
@@ -188,6 +229,7 @@ export const useAuraFit = () => {
     buyItem,
     saveOutfit,
     completeRun,
+    claimChest,
     shareRun,
     reload: loadInit,
   };

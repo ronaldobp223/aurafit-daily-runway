@@ -5,6 +5,7 @@ import type {
   EquippedOutfit,
   InterventionAction,
   LeaderboardEntry,
+  MysteryChestReward,
   OpponentCloneRecord,
   PlayerProfile,
   RunwayResult,
@@ -52,6 +53,7 @@ export type CompleteRunRequest = {
   quizOutcomes: StreetQuizOutcome[];
   intervention?: InterventionAction;
   practiceIndex?: number | null;
+  runSeed?: number;
 };
 
 export type CompleteRunResponse = {
@@ -60,6 +62,17 @@ export type CompleteRunResponse = {
   profile: PlayerProfile;
   leaderboard: LeaderboardEntry[];
   pulse: CommunityPulse;
+};
+
+export type ClaimChestRequest = {
+  chestIndex: 0 | 1 | 2;
+};
+
+export type ClaimChestResponse = {
+  status: 'ok';
+  chosen: MysteryChestReward;
+  allChests: [MysteryChestReward, MysteryChestReward, MysteryChestReward];
+  profile: PlayerProfile;
 };
 
 export type ShareRunRequest = {

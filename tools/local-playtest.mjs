@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
 const DIST_CLIENT = path.join(ROOT_DIR, 'dist', 'client');
-const STATE_FILE = path.join(os.tmpdir(), 'aurafit-local-playtest-v1.json');
+const STATE_FILE = path.join(os.tmpdir(), 'aurafit-local-playtest-v2.json');
 
 const {
   DEFAULT_FEMALE_OUTFIT,
@@ -18,10 +18,13 @@ const {
 } = await import(pathToFileURL(path.join(ROOT_DIR, 'src/shared/fashionCatalog.ts')).href);
 
 const {
+  STARTING_PLAYER_COINS,
   buildRunwayOpponents,
   getDailyThemeForDate,
   getPracticeThemeByIndex,
   getUtcDateKey,
+  hashString,
+  rollThreeVictoryChests,
   simulateRunwayContest,
 } = await import(pathToFileURL(path.join(ROOT_DIR, 'src/shared/gameEngine.ts')).href);
 
@@ -44,7 +47,7 @@ const createFreshState = () => {
     profile: {
       username: 'You_Playtester',
       gender: 'female',
-      coins: 120,
+      coins: STARTING_PLAYER_COINS,
       streak: 1,
       bestStreak: 1,
       runsToday: 0,
@@ -56,6 +59,7 @@ const createFreshState = () => {
       activeFlair: null,
       snoovatarUrl: '/snoo.png',
     },
+    pendingChestSeed: null,
     clones: [
       {
         username: 'NguyenVanHung',
@@ -263,11 +267,14 @@ const server = http.createServer(async (req, res) => {
       unlockedItemIds: state.profile.unlockedItemIds,
       currentCoins: state.profile.coins,
       intervention: body.intervention || 'none',
+      ...(typeof body.runSeed === 'number' ? { runSeed: body.runSeed } : {}),
     });
 
     state.profile.coins = Math.max(0, state.profile.coins + result.netCoinsChange);
-    if (result.droppedItem && !state.profile.unlockedItemIds.includes(result.droppedItem.id)) {
-      state.profile.unlockedItemIds.push(result.droppedItem.id);
+    if (result.finalRank === 1) {
+      state.pendingChestSeed = hashString(`local-chest:${Date.now()}:${state.profile.runsToday}`);
+    } else {
+      state.pendingChestSeed = null;
     }
     if (result.flairUnlocked && !state.profile.flairs.includes(result.flairUnlocked)) {
       state.profile.flairs.push(result.flairUnlocked);
@@ -325,6 +332,32 @@ const server = http.createServer(async (req, res) => {
       profile: state.profile,
       leaderboard: state.leaderboard,
       pulse: buildPulse(),
+    });
+  }
+
+  if (urlPath === '/api/run/claim-chest' && req.method === 'POST') {
+    const body = await readJson(req);
+    const seed =
+      state.pendingChestSeed || hashString(`local-chest-fallback:${Date.now()}`);
+    const allChests = rollThreeVictoryChests(state.profile.unlockedItemIds, seed);
+    const idx =
+      body.chestIndex === 0 || body.chestIndex === 1 || body.chestIndex === 2
+        ? body.chestIndex
+        : 0;
+    const chosen = allChests[idx];
+    if (chosen.item && !state.profile.unlockedItemIds.includes(chosen.item.id)) {
+      state.profile.unlockedItemIds.push(chosen.item.id);
+    }
+    if (chosen.bonusCoins > 0) {
+      state.profile.coins += chosen.bonusCoins;
+    }
+    state.pendingChestSeed = null;
+    persistState();
+    return sendJson(res, 200, {
+      status: 'ok',
+      chosen,
+      allChests,
+      profile: state.profile,
     });
   }
 

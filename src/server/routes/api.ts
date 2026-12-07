@@ -4,6 +4,8 @@ import type {
   ApiErrorResponse,
   BuyItemRequest,
   BuyItemResponse,
+  ClaimChestRequest,
+  ClaimChestResponse,
   CompleteRunRequest,
   CompleteRunResponse,
   InitResponse,
@@ -15,6 +17,7 @@ import type {
 import { getDailyThemeForDate } from '../../shared/gameEngine';
 import {
   buyFashionItem,
+  claimVictoryChest,
   completeRunAndPersist,
   getActorKey,
   getCommunityPulse,
@@ -115,6 +118,7 @@ api.post('/run/complete', async (c) => {
       quizOutcomes: body.quizOutcomes,
       intervention: body.intervention,
       practiceIndex: body.practiceIndex ?? null,
+      ...(typeof body.runSeed === 'number' ? { runSeed: body.runSeed } : {}),
     });
     return c.json<CompleteRunResponse>({
       status: 'ok',
@@ -124,6 +128,29 @@ api.post('/run/complete', async (c) => {
     console.error('Complete run error:', err);
     return c.json<ApiErrorResponse>(
       { status: 'error', message: err instanceof Error ? err.message : 'Run completion failed' },
+      400
+    );
+  }
+});
+
+api.post('/run/claim-chest', async (c) => {
+  try {
+    const body = await c.req.json<ClaimChestRequest>();
+    const dateKey = await resolvePostDateKey();
+    const username = context.username ?? (await reddit.getCurrentUsername()) ?? 'stylist';
+    const res = await claimVictoryChest({
+      actorKey: getActorKey(),
+      username,
+      dateKey,
+      chestIndex: body.chestIndex,
+    });
+    return c.json<ClaimChestResponse>({
+      status: 'ok',
+      ...res,
+    });
+  } catch (err) {
+    return c.json<ApiErrorResponse>(
+      { status: 'error', message: err instanceof Error ? err.message : 'Could not open chest' },
       400
     );
   }

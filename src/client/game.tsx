@@ -9,6 +9,7 @@ import {
   getPracticeThemeByIndex,
   simulateRunwayContest,
 } from '../shared/gameEngine';
+import { getLocalizedJudge } from '../shared/i18nCatalogVi';
 import { JUDGES_COUNCIL, NANA_HALO_JUDGE } from '../shared/judgeEngine';
 import type {
   AuraBuff,
@@ -24,11 +25,14 @@ import { SceneCloset } from './components/SceneCloset';
 import { SceneRunway } from './components/SceneRunway';
 import { SceneStreet } from './components/SceneStreet';
 import { useAuraFit } from './hooks/useAuraFit';
+import { LanguageProvider, LanguageSwitcher } from './i18n/LanguageProvider';
+import { useLanguage } from './i18n/useLanguage';
 import { isSfxMuted, setSfxMuted, sfx } from './utils/sfx';
 
 type SceneMode = 'closet' | 'street' | 'runway';
 
 export const App = () => {
+  const { lang, isVi } = useLanguage();
   const {
     loading,
     busy,
@@ -43,6 +47,7 @@ export const App = () => {
     buyItem,
     saveOutfit,
     completeRun,
+    claimChest,
     shareRun,
   } = useAuraFit();
 
@@ -58,6 +63,7 @@ export const App = () => {
   const [runAura, setRunAura] = useState(0);
   const [streetCoins, setStreetCoins] = useState(0);
   const [runOpponents, setRunOpponents] = useState<RunwayContestant[]>([]);
+  const [currentRunSeed, setCurrentRunSeed] = useState<number>(1);
   const [previewRound1, setPreviewRound1] = useState<RunwayResult | null>(null);
   const [committedResult, setCommittedResult] = useState<RunwayResult | null>(null);
 
@@ -103,13 +109,30 @@ export const App = () => {
     let auraPts = 0;
     let coinsEarned = 0;
     let buffs: AuraBuff[] = [];
+    let comboStreak = 0;
+    let slotLevels = undefined;
+    let slotElements = undefined;
     for (const q of outcomes) {
-      const res = applyQuizOutcome(auraPts, buffs, equipped, q.topic, q.difficulty, q.correct);
+      const res = applyQuizOutcome(auraPts, buffs, equipped, q.topic, q.difficulty, q.correct, {
+        comboStreak,
+        timeRemainingSec: q.timeRemainingSec,
+        mode: q.mode,
+        slotLevels,
+        slotElements,
+        openSmGain: q.openSmGain,
+        openStyleTag: q.openStyleTag,
+        rollSeed: q.outcomeRollSeed,
+        npcId: q.npcId,
+      });
       auraPts = res.nextAura;
       buffs = res.nextBuffs;
+      comboStreak = res.nextComboStreak;
+      slotLevels = res.nextSlotLevels;
+      slotElements = res.nextSlotElements;
       coinsEarned += res.coinsEarned;
     }
 
+    const nextRunSeed = Math.floor(Math.random() * 1_000_000) + 1;
     const opponents = buildRunwayOpponents(clones, profile.username);
     const preview = simulateRunwayContest({
       playerUsername: profile.username,
@@ -121,8 +144,10 @@ export const App = () => {
       unlockedItemIds: profile.unlockedItemIds,
       currentCoins: profile.coins,
       intervention: 'none',
+      runSeed: nextRunSeed,
     });
 
+    setCurrentRunSeed(nextRunSeed);
     setStreetOutcomes(outcomes);
     setRunBuffs(buffs);
     setRunAura(auraPts);
@@ -134,7 +159,14 @@ export const App = () => {
   };
 
   const handleCommitIntervention = async (action: InterventionAction) => {
-    const result = await completeRun(equipped, streetOutcomes, action, gender, practiceIndex);
+    const result = await completeRun(
+      equipped,
+      streetOutcomes,
+      action,
+      gender,
+      practiceIndex,
+      currentRunSeed
+    );
     if (result) {
       setCommittedResult(result);
     }
@@ -154,14 +186,15 @@ export const App = () => {
     return (
       <div className="min-h-screen w-full bg-[#fef3c7] flex items-center justify-center p-6">
         <div className="pixel-panel font-pixel bg-white px-6 py-4 text-sm font-black text-[#18181b] animate-pulse">
-          ✨ OPENING MIRROR STUDIO...
+          {isVi ? '✨ ĐANG MỞ PHÒNG GƯƠNG THỬ ĐỒ...' : '✨ OPENING MIRROR STUDIO...'}
         </div>
       </div>
     );
   }
 
   const allJudges = [...JUDGES_COUNCIL, NANA_HALO_JUDGE];
-  const inspectedJudge = allJudges.find((j) => j.id === selectedGuideJudge) ?? allJudges[0]!;
+  const rawInspectedJudge = allJudges.find((j) => j.id === selectedGuideJudge) ?? allJudges[0]!;
+  const inspectedJudge = getLocalizedJudge(rawInspectedJudge, lang);
 
   return (
     <div className="min-h-screen w-full bg-[#fef3c7]/55 text-[#18181b] pb-6">
@@ -188,20 +221,22 @@ export const App = () => {
               💰{profile.coins}
             </span>
             <span className="px-2 py-0.5 rounded-xs border-2 border-[#18181b] bg-orange-300">
-              🔥{profile.streak}D
+              🔥{profile.streak}
+              {isVi ? 'N' : 'D'}
             </span>
             {profile.bestRankToday !== null ? (
               <span className="hidden sm:inline-block px-2 py-0.5 rounded-xs border-2 border-[#18181b] bg-indigo-200">
                 #{profile.bestRankToday}
               </span>
             ) : null}
+            <LanguageSwitcher />
             <button
               type="button"
               onClick={() => {
                 sfx.click();
                 setShowGuide((v) => !v);
               }}
-              title="Quick Guide & Judges"
+              title={isVi ? 'Cẩm nang & 10 Giám khảo' : 'Quick Guide & Judges'}
               className="pixel-btn px-2 py-0.5 bg-white hover:bg-amber-100 cursor-pointer"
             >
               ?
@@ -209,7 +244,7 @@ export const App = () => {
             <button
               type="button"
               onClick={handleToggleMute}
-              title={muted ? 'Unmute' : 'Mute'}
+              title={muted ? (isVi ? 'Bật tiếng' : 'Unmute') : isVi ? 'Tắt tiếng' : 'Mute'}
               className="pixel-btn px-2 py-0.5 bg-white hover:bg-amber-100 cursor-pointer"
             >
               {muted ? '🔇' : '🔊'}
@@ -230,7 +265,7 @@ export const App = () => {
           >
             <div className="flex items-center justify-between border-b-2 border-[#18181b] pb-2">
               <h2 className="font-pixel text-xs sm:text-sm font-black text-[#18181b]">
-                📖 QUICK GUIDE &amp; 10 JUDGES
+                {isVi ? '📖 CẨM NANG & 10 GIÁM KHẢO' : '📖 QUICK GUIDE & 10 JUDGES'}
               </h2>
               <button
                 type="button"
@@ -243,32 +278,35 @@ export const App = () => {
 
             <div className="grid grid-cols-3 gap-1.5 text-center font-pixel text-[10px] font-black">
               <div className="rounded-xs border border-[#18181b] bg-white p-2">
-                🪞 1. MIRROR
+                {isVi ? '🪞 1. PHÒNG GƯƠNG' : '🪞 1. MIRROR'}
                 <span className="block font-sans font-semibold text-[10px] text-slate-600 mt-0.5">
-                  Match Styles
+                  {isVi ? 'Phối đồ hợp đề' : 'Match Styles'}
                 </span>
               </div>
               <div className="rounded-xs border border-[#18181b] bg-white p-2">
-                ⚡ 2. STREET
+                {isVi ? '⚡ 2. DẠO PHỐ' : '⚡ 2. STREET'}
                 <span className="block font-sans font-semibold text-[10px] text-slate-600 mt-0.5">
-                  3 Quiz Buffs
+                  {isVi ? '3 trạm Quiz rèn đồ' : '3 Quiz Buffs'}
                 </span>
               </div>
               <div className="rounded-xs border border-[#18181b] bg-white p-2">
-                🎬 3. CATWALK
+                {isVi ? '🎬 3. SÀN DIỄN' : '🎬 3. CATWALK'}
                 <span className="block font-sans font-semibold text-[10px] text-slate-600 mt-0.5">
-                  3 Eliminations
+                  {isVi ? '3 vòng loại trực tiếp' : '3 Eliminations'}
                 </span>
               </div>
             </div>
 
             <div>
               <p className="font-pixel text-[10px] font-black text-slate-700 mb-1.5">
-                TAP ANY JUDGE TO INSPECT THEIR RULE:
+                {isVi
+                  ? 'CHẠM VÀO GIÁM KHẢO ĐỂ XEM LUẬT CHẤM:'
+                  : 'TAP ANY JUDGE TO INSPECT THEIR RULE:'}
               </p>
               <div className="grid grid-cols-5 gap-1.5">
                 {allJudges.map((j) => {
-                  const selected = inspectedJudge.id === j.id;
+                  const selected = rawInspectedJudge.id === j.id;
+                  const locJ = getLocalizedJudge(j, lang);
                   return (
                     <button
                       key={j.id}
@@ -277,6 +315,7 @@ export const App = () => {
                         sfx.click();
                         setSelectedGuideJudge(j.id);
                       }}
+                      title={locJ.name}
                       className={`rounded-xs border-2 p-1 flex flex-col items-center cursor-pointer ${
                         selected
                           ? 'border-indigo-600 bg-amber-200'
@@ -285,7 +324,7 @@ export const App = () => {
                     >
                       <OptionalImg
                         src={j.assetPath}
-                        alt={j.name}
+                        alt={locJ.name}
                         className="w-10 h-12 object-contain pixelated"
                         fallback={<span>🧐</span>}
                       />
@@ -295,9 +334,9 @@ export const App = () => {
               </div>
 
               <div className="mt-2 rounded-sm border-2 border-[#18181b] bg-white p-2.5 text-xs">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="font-black text-[#18181b]">{inspectedJudge.name}</span>
-                  <span className="font-pixel text-[9px] text-indigo-700 font-bold">
+                  <span className="font-pixel text-[9px] text-indigo-700 font-bold shrink-0">
                     [{inspectedJudge.stamps.pass}] / [{inspectedJudge.stamps.fail}]
                   </span>
                 </div>
@@ -366,6 +405,7 @@ export const App = () => {
             leaderboard={leaderboard}
             busy={busy}
             onCommitIntervention={handleCommitIntervention}
+            onClaimChest={claimChest}
             onShare={shareRun}
             onPlayAgain={handlePlayAgain}
           />
@@ -377,6 +417,8 @@ export const App = () => {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <LanguageProvider>
+      <App />
+    </LanguageProvider>
   </StrictMode>
 );

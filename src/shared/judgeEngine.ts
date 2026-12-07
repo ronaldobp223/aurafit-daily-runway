@@ -27,7 +27,7 @@ export const JUDGES_COUNCIL: JudgeProfile[] = [
     name: 'HOA President Brenda',
     title: 'Self-Appointed Neighborhood Watch',
     paperCriteria: 'Approachability & Budget Harmony',
-    hintText: 'Rewards frugal looks (<=80c), fines luxury flexing (>=250c) unless Spotlight. NEVER bribe her!',
+    hintText: 'Rewards frugal looks (<=400c), fines luxury flexing (>=1100c) unless Spotlight. NEVER bribe her!',
     assetPath: '/assets/npcs/judge_hoa_brenda.png',
     stamps: { pass: 'GOOD NEIGHBOR', fail: 'HOA FINED' },
   },
@@ -147,8 +147,13 @@ export const getJudgeById = (id: JudgeId): JudgeProfile | undefined => JUDGE_BY_
 export const pickDailyJudges = (seed: number): {
   secretVacantR3: boolean;
   judges: [JudgeProfile, JudgeProfile, JudgeProfile];
+  roundPanels: [
+    [JudgeProfile, JudgeProfile, JudgeProfile],
+    [JudgeProfile, JudgeProfile, JudgeProfile],
+    [JudgeProfile, JudgeProfile, JudgeProfile],
+  ];
 } => {
-  // Deterministic Fisher-Yates pick of 3 distinct regular judges from the 9
+  // Deterministic Fisher-Yates shuffle of ALL 9 regular judges -> 3 disjoint 3-judge panels (R1, R2, R3)!
   const pool = [...JUDGES_COUNCIL];
   let state = seed || 1;
   for (let i = pool.length - 1; i > 0; i -= 1) {
@@ -159,11 +164,19 @@ export const pickDailyJudges = (seed: number): {
     pool[j] = tmp;
   }
 
-  // 10% rare day where Round 3 pre-opens as Secret Nana Halo intervention
   const secretVacantR3 = seed % 10 === 0;
+  const r1Panel: [JudgeProfile, JudgeProfile, JudgeProfile] = [pool[0]!, pool[1]!, pool[2]!];
+  const r2Panel: [JudgeProfile, JudgeProfile, JudgeProfile] = [pool[3]!, pool[4]!, pool[5]!];
+  const r3Panel: [JudgeProfile, JudgeProfile, JudgeProfile] = [
+    pool[6]!,
+    pool[7]!,
+    secretVacantR3 ? NANA_HALO_JUDGE : pool[8]!,
+  ];
+
   return {
     secretVacantR3,
-    judges: [pool[0]!, pool[1]!, secretVacantR3 ? NANA_HALO_JUDGE : pool[2]!],
+    judges: [r1Panel[0], r2Panel[0], secretVacantR3 ? NANA_HALO_JUDGE : r3Panel[0]],
+    roundPanels: [r1Panel, r2Panel, r3Panel],
   };
 };
 
@@ -288,11 +301,11 @@ export const evaluateJudgeVerdict = (params: {
     }
 
     case 'hoa_brenda': {
-      if (breakdown.totalOutfitCost >= 250 && !buffIds.has('spotlight')) {
+      if (breakdown.totalOutfitCost >= 1100 && !buffIds.has('spotlight')) {
         delta -= 24;
         passed = false;
         line = 'Designer flex on a Tuesday? Violating HOA Bylaw #12!';
-      } else if (breakdown.totalOutfitCost <= 80) {
+      } else if (breakdown.totalOutfitCost <= 400) {
         delta += 26;
         line = "So polite, so affordable! I'm baking you cookies.";
       } else if (
@@ -479,7 +492,7 @@ export const evaluateJudgeVerdict = (params: {
       if (accumulatedPenaltyBeforeR3 < 0) {
         miracle += Math.abs(accumulatedPenaltyBeforeR3);
       }
-      if (breakdown.totalOutfitCost <= 120) {
+      if (breakdown.totalOutfitCost <= 320) {
         miracle += 35;
       }
       if (contestant.wrongQuizCount >= 1) {
@@ -607,7 +620,7 @@ export const shouldTriggerNanaHaloCoup = (params: {
   if (params.accumulatedPenaltyBeforeR3 <= -25) {
     return params.dateSeed % 10 < 4; // Deterministic 40%
   }
-  if (params.totalOutfitCost <= 40 && params.hardCorrectCount >= 1) {
+  if (params.totalOutfitCost <= 320 && params.hardCorrectCount >= 1) {
     return params.dateSeed % 10 < 4;
   }
   return false;

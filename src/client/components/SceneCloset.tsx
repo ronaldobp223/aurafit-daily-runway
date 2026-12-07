@@ -1,7 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   FASHION_CATALOG,
-  STYLE_LABELS,
   getFashionItem,
   getItemsBySlot,
 } from '../../shared/fashionCatalog';
@@ -9,6 +8,13 @@ import {
   PRACTICE_EDITION_OPTIONS,
   evaluateOutfitStats,
 } from '../../shared/gameEngine';
+import {
+  getLocalizedItem,
+  getLocalizedJudge,
+  getLocalizedMemo,
+  getLocalizedStyle,
+  getLocalizedThemeText,
+} from '../../shared/i18nCatalogVi';
 import type {
   CharacterGender,
   CommunityPulse,
@@ -18,12 +24,25 @@ import type {
   ItemSlot,
   PlayerProfile,
 } from '../../shared/types';
+import { useLanguage } from '../i18n/useLanguage';
 import { sfx } from '../utils/sfx';
 import { Avatar2D } from './Avatar2D';
 import { BackStylist2D } from './BackStylist2D';
 import { LootRevealModal } from './LootRevealModal';
 import { OptionalImg } from './OptionalImg';
+import type { CharacterViewAngle } from './PixelCharacterCanvas';
 import { WoodenWardrobeOverlay } from './WoodenWardrobeOverlay';
+
+const TURNTABLE_ORDER: CharacterViewAngle[] = [0, 45, 135, 180, 225, 315];
+
+const OPPOSITE_MIRROR_ANGLE: Record<CharacterViewAngle, CharacterViewAngle> = {
+  0: 180,
+  45: 135,
+  135: 45,
+  180: 0,
+  225: 315,
+  315: 225,
+};
 
 type SceneClosetProps = {
   dailyTheme: DailyTheme;
@@ -41,12 +60,12 @@ type SceneClosetProps = {
   onGoToStreet: () => void;
 };
 
-const SLOT_TABS: Array<{ id: ItemSlot; icon: string; label: string }> = [
-  { id: 'head', icon: '🧢', label: 'Head' },
-  { id: 'top', icon: '👕', label: 'Top' },
-  { id: 'bottom', icon: '👖', label: 'Bottom' },
-  { id: 'shoes', icon: '👟', label: 'Shoes' },
-  { id: 'accessory', icon: '🎒', label: 'Acc' },
+const SLOT_TABS: Array<{ id: ItemSlot; icon: string; en: string; vi: string }> = [
+  { id: 'head', icon: '🧢', en: 'Head', vi: 'Đầu & Mũ' },
+  { id: 'top', icon: '👕', en: 'Top', vi: 'Áo' },
+  { id: 'bottom', icon: '👖', en: 'Bottom', vi: 'Quần & Váy' },
+  { id: 'shoes', icon: '👟', en: 'Shoes', vi: 'Giày & Dép' },
+  { id: 'accessory', icon: '🎒', en: 'Accessory', vi: 'Phụ kiện' },
 ];
 
 type DrawerTab = 'memo' | 'judges' | 'vault' | null;
@@ -67,6 +86,7 @@ export const SceneCloset = ({
   onBuyItem,
   onGoToStreet,
 }: SceneClosetProps) => {
+  const { lang, isVi } = useLanguage();
   const [activeSlot, setActiveSlot] = useState<ItemSlot>('top');
   const [rackMode, setRackMode] = useState<RackMode>('closet');
   const [openDrawer, setOpenDrawer] = useState<DrawerTab>(null);
@@ -76,9 +96,22 @@ export const SceneCloset = ({
   const [showItemDetail, setShowItemDetail] = useState(false);
   const [showScoreDetail, setShowScoreDetail] = useState(false);
   const [showFgSilhouette, setShowFgSilhouette] = useState(true);
+  const [mirrorAngleIdx, setMirrorAngleIdx] = useState(0);
+  const [autoSpin360, setAutoSpin360] = useState(false);
   const [rummageTick, setRummageTick] = useState(0);
   const [mirrorSheenTick, setMirrorSheenTick] = useState(0);
   const [lootItem, setLootItem] = useState<FashionItem | null>(null);
+
+  const mirrorAngle: CharacterViewAngle = TURNTABLE_ORDER[mirrorAngleIdx] ?? 0;
+  const fgRoomAngle: CharacterViewAngle = OPPOSITE_MIRROR_ANGLE[mirrorAngle];
+
+  useEffect(() => {
+    if (!autoSpin360) return;
+    const timer = setInterval(() => {
+      setMirrorAngleIdx((i) => (i + 1) % TURNTABLE_ORDER.length);
+    }, 240);
+    return () => clearInterval(timer);
+  }, [autoSpin360]);
 
   const isPractice = practiceIndex !== null;
   const unlockedSet = new Set(profile.unlockedItemIds);
@@ -114,7 +147,11 @@ export const SceneCloset = ({
     getFashionItem(inspectedId ?? mirrorOutfit[activeSlot]) ??
     visibleItems[0] ??
     allSlotItems[0];
+  const locInspectItem = activeInspectItem ? getLocalizedItem(activeInspectItem, lang) : null;
   const activeInspectOwned = activeInspectItem ? unlockedSet.has(activeInspectItem.id) : false;
+
+  const locTheme = getLocalizedThemeText(dailyTheme.title, dailyTheme.subtitle, lang);
+  const locStage1Memo = getLocalizedMemo(dailyTheme.stage1Memo, lang);
 
   const triggerRummage = (playWardrobeCloud = true) => {
     if (playWardrobeCloud) {
@@ -134,7 +171,6 @@ export const SceneCloset = ({
   const handleEquipOwnedItem = (slot: ItemSlot, item: FashionItem) => {
     setActiveSlot(slot);
     setInspectedId(item.id);
-    // Clear any unowned shop try-on on this slot
     if (activeTryOn[slot]) {
       setTryOnOverrides((prev) => {
         const next = { ...prev };
@@ -156,7 +192,6 @@ export const SceneCloset = ({
     if (owned) {
       handleEquipOwnedItem(activeSlot, item);
     } else {
-      // Shop Try-On Preview ONLY — lets player admire in mirror without adding to wardrobe!
       const alreadyTrying = activeTryOn[activeSlot] === item.id;
       triggerRummage(false);
       setTryOnOverrides((prev) => {
@@ -179,7 +214,6 @@ export const SceneCloset = ({
         delete next[item.slot];
         return next;
       });
-      // Burst rummage cloud as newly purchased garment enters the wooden wardrobe!
       setRummageTick((t) => t + 1);
       setMirrorSheenTick((t) => t + 1);
       setLootItem(item);
@@ -220,7 +254,6 @@ export const SceneCloset = ({
 
   const handleStepOutClick = () => {
     sfx.click();
-    // Always strip unpaid try-on tags so only truly owned clothes go onto the Street & Catwalk
     if (tryOnItems.length > 0) {
       setTryOnOverrides({});
     }
@@ -229,12 +262,16 @@ export const SceneCloset = ({
 
   const totalOwnedCount = profile.unlockedItemIds.length;
   const totalShopCount = Math.max(0, FASHION_CATALOG.length - totalOwnedCount);
+  const selectedCouncilJudge =
+    selectedJudgeIdx !== null && dailyTheme.judges[selectedJudgeIdx]
+      ? getLocalizedJudge(dailyTheme.judges[selectedJudgeIdx]!, lang)
+      : null;
 
   return (
     <div className="flex flex-col gap-2.5 w-full max-w-4xl mx-auto">
       <LootRevealModal
         item={lootItem}
-        subtitle="ADDED TO YOUR WARDROBE!"
+        subtitle={isVi ? 'ĐÃ THÊM VÀO TỦ ĐỒ!' : 'ADDED TO YOUR WARDROBE!'}
         onClose={() => setLootItem(null)}
       />
 
@@ -243,17 +280,21 @@ export const SceneCloset = ({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2 min-w-0">
             <span className="font-pixel px-2 py-0.5 rounded-xs bg-amber-300 text-[#18181b] text-[10px] font-black border border-[#18181b]">
-              {isPractice ? `🎭 VAULT #${practiceIndex + 1}` : `#${dailyTheme.editionNumber}`}
+              {isPractice
+                ? isVi
+                  ? `🎭 KHO #${practiceIndex + 1}`
+                  : `🎭 VAULT #${practiceIndex + 1}`
+                : `#${dailyTheme.editionNumber}`}
             </span>
             <h2 className="text-sm sm:text-base font-black tracking-tight truncate">
-              {dailyTheme.title}
+              {locTheme.title}
             </h2>
             {dailyTheme.targetStyles.map((tag) => (
               <span
                 key={tag}
                 className="font-pixel px-2 py-0.5 text-[10px] font-bold bg-[#18181b]/75 border border-amber-300/80 rounded-xs text-amber-200"
               >
-                ★ {STYLE_LABELS[tag].name.split(' ')[0]}
+                ★ {getLocalizedStyle(tag, lang).shortName}
               </span>
             ))}
           </div>
@@ -267,9 +308,9 @@ export const SceneCloset = ({
                   ? 'bg-amber-300 text-[#18181b]'
                   : 'bg-[#18181b]/80 text-amber-200 hover:bg-[#18181b]'
               }`}
-              title="Stage 1 Memo & Lucky Styles"
+              title={isVi ? 'Lưu ý Vòng 1 & Hệ May Mắn' : 'Stage 1 Memo & Lucky Styles'}
             >
-              📜 MEMO
+              {isVi ? '📜 LƯU Ý' : '📜 MEMO'}
               <span className="ml-1 inline-block w-1.5 h-1.5 rounded-full bg-rose-400 animate-pulse" />
             </button>
 
@@ -281,9 +322,9 @@ export const SceneCloset = ({
                   ? 'bg-amber-300 text-[#18181b]'
                   : 'bg-[#18181b]/80 text-amber-200 hover:bg-[#18181b]'
               }`}
-              title="Peek Today's 3 Judges"
+              title={isVi ? 'Xem trước 3 Giám khảo hôm nay' : "Peek Today's 3 Judges"}
             >
-              ⚖️ JUDGES
+              {isVi ? '⚖️ GIÁM KHẢO' : '⚖️ JUDGES'}
             </button>
 
             <button
@@ -294,9 +335,11 @@ export const SceneCloset = ({
                   ? 'bg-pink-300 text-[#18181b]'
                   : 'bg-[#18181b]/80 text-indigo-200 hover:bg-[#18181b]'
               }`}
-              title="Practice Vault (14 Themes)"
+              title={isVi ? 'Kho 14 Chủ đề luyện tập' : 'Practice Vault (14 Themes)'}
             >
-              📚 VAULT ({PRACTICE_EDITION_OPTIONS.length})
+              {isVi
+                ? `📚 KHO ĐỀ (${PRACTICE_EDITION_OPTIONS.length})`
+                : `📚 VAULT (${PRACTICE_EDITION_OPTIONS.length})`}
             </button>
           </div>
         </div>
@@ -304,12 +347,12 @@ export const SceneCloset = ({
         {openDrawer === 'memo' ? (
           <div className="pixel-memo mt-2 px-3 py-2 text-xs text-[#18181b] flex flex-wrap items-center justify-between gap-2">
             <span>
-              <strong className="font-pixel text-rose-700">{dailyTheme.stage1Memo.title}:</strong>{' '}
-              {dailyTheme.stage1Memo.textEn}
+              <strong className="font-pixel text-rose-700">{locStage1Memo.title}:</strong>{' '}
+              {locStage1Memo.text}
             </span>
             <span className="font-pixel text-[10px] px-2 py-0.5 bg-white border border-[#18181b] rounded-xs font-bold">
-              🍀 {STYLE_LABELS[dailyTheme.luckyStyle].name.split(' ')[0]} • 💀{' '}
-              {STYLE_LABELS[dailyTheme.cursedStyle].name.split(' ')[0]}
+              🍀 {getLocalizedStyle(dailyTheme.luckyStyle, lang).shortName} • 💀{' '}
+              {getLocalizedStyle(dailyTheme.cursedStyle, lang).shortName}
             </span>
           </div>
         ) : null}
@@ -319,6 +362,7 @@ export const SceneCloset = ({
             <div className="grid grid-cols-3 gap-2">
               {dailyTheme.judges.map((j, idx) => {
                 const active = selectedJudgeIdx === idx;
+                const locJ = getLocalizedJudge(j, lang);
                 return (
                   <button
                     key={j.id}
@@ -335,27 +379,33 @@ export const SceneCloset = ({
                   >
                     <OptionalImg
                       src={j.assetPath}
-                      alt={j.name}
+                      alt={locJ.name}
                       className="w-9 h-11 shrink-0 rounded-xs border border-[#18181b] bg-indigo-950 object-contain pixelated"
                       fallback={<span className="text-base">🧐</span>}
                     />
                     <div className="min-w-0">
-                      <p className="font-pixel text-[9px] opacity-80">ROUND {idx + 1}</p>
-                      <p className="font-extrabold text-[11px] truncate">
-                        {idx === 2 && dailyTheme.secretVacantR3 ? '??? Vacant' : j.name}
+                      <p className="font-pixel text-[9px] opacity-80">
+                        {isVi ? `VÒNG ${idx + 1}` : `ROUND ${idx + 1}`}
                       </p>
-                      <p className="font-pixel text-[9px] underline opacity-85">ⓘ Hint</p>
+                      <p className="font-extrabold text-[11px] truncate">
+                        {idx === 2 && dailyTheme.secretVacantR3
+                          ? isVi
+                            ? '??? Ghế Trống'
+                            : '??? Vacant'
+                          : locJ.name}
+                      </p>
+                      <p className="font-pixel text-[9px] underline opacity-85">
+                        {isVi ? 'ⓘ Gợi ý' : 'ⓘ Hint'}
+                      </p>
                     </div>
                   </button>
                 );
               })}
             </div>
-            {selectedJudgeIdx !== null && dailyTheme.judges[selectedJudgeIdx] ? (
+            {selectedCouncilJudge ? (
               <div className="rounded-xs bg-[#090d16]/90 border border-amber-300/60 px-3 py-1.5 text-[11px] text-amber-100">
-                <strong className="text-amber-300">
-                  {dailyTheme.judges[selectedJudgeIdx]!.paperCriteria}:
-                </strong>{' '}
-                {dailyTheme.judges[selectedJudgeIdx]!.hintText}
+                <strong className="text-amber-300">{selectedCouncilJudge.paperCriteria}:</strong>{' '}
+                {selectedCouncilJudge.hintText}
               </div>
             ) : null}
           </div>
@@ -365,7 +415,13 @@ export const SceneCloset = ({
           <div className="mt-2 pt-2 border-t border-white/20 space-y-1.5">
             <div className="flex items-center justify-between text-[11px]">
               <span className="font-pixel text-amber-200 font-bold">
-                {pulse ? `👥 ${pulse.stylistsToday} Live Today` : 'Select Runway Edition'}
+                {pulse
+                  ? isVi
+                    ? `👥 ${pulse.stylistsToday} người thi hôm nay`
+                    : `👥 ${pulse.stylistsToday} Live Today`
+                  : isVi
+                    ? 'Chọn chủ đề luyện tập'
+                    : 'Select Runway Edition'}
               </span>
               {isPractice ? (
                 <button
@@ -377,29 +433,34 @@ export const SceneCloset = ({
                   }}
                   className="font-pixel px-2 py-0.5 bg-emerald-300 text-[#18181b] border border-[#18181b] rounded-xs text-[10px] font-black cursor-pointer"
                 >
-                  ← BACK TO DAILY #{officialEditionNumber}
+                  {isVi
+                    ? `← VỀ ĐỀ NGÀY #${officialEditionNumber}`
+                    : `← BACK TO DAILY #${officialEditionNumber}`}
                 </button>
               ) : null}
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-36 overflow-y-auto pr-1">
-              {PRACTICE_EDITION_OPTIONS.map((opt) => (
-                <button
-                  key={opt.index}
-                  type="button"
-                  onClick={() => {
-                    sfx.click();
-                    onSelectPracticeIndex(opt.index);
-                    setOpenDrawer(null);
-                  }}
-                  className={`text-left rounded-xs border border-[#18181b] px-2 py-1 text-[11px] cursor-pointer truncate ${
-                    practiceIndex === opt.index
-                      ? 'bg-amber-300 text-[#18181b] font-black'
-                      : 'bg-[#0f172a]/90 text-white hover:bg-indigo-900 font-semibold'
-                  }`}
-                >
-                  #{opt.index + 1} {opt.title}
-                </button>
-              ))}
+              {PRACTICE_EDITION_OPTIONS.map((opt) => {
+                const locOpt = getLocalizedThemeText(opt.title, opt.subtitle, lang);
+                return (
+                  <button
+                    key={opt.index}
+                    type="button"
+                    onClick={() => {
+                      sfx.click();
+                      onSelectPracticeIndex(opt.index);
+                      setOpenDrawer(null);
+                    }}
+                    className={`text-left rounded-xs border border-[#18181b] px-2 py-1 text-[11px] cursor-pointer truncate ${
+                      practiceIndex === opt.index
+                        ? 'bg-amber-300 text-[#18181b] font-black'
+                        : 'bg-[#0f172a]/90 text-white hover:bg-indigo-900 font-semibold'
+                    }`}
+                  >
+                    #{opt.index + 1} {locOpt.title}
+                  </button>
+                );
+              })}
             </div>
           </div>
         ) : null}
@@ -421,7 +482,7 @@ export const SceneCloset = ({
                   gender === 'female' ? 'bg-pink-500 text-white' : 'text-slate-700'
                 }`}
               >
-                ♀ FEMALE
+                {isVi ? '♀ NỮ' : '♀ FEMALE'}
               </button>
               <button
                 type="button"
@@ -433,18 +494,60 @@ export const SceneCloset = ({
                   gender === 'male' ? 'bg-indigo-600 text-white' : 'text-slate-700'
                 }`}
               >
-                ♂ MALE
+                {isVi ? '♂ NAM' : '♂ MALE'}
               </button>
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1 flex-wrap">
+              <div className="inline-flex items-center rounded-xs border-2 border-[#18181b] bg-[#fffbeb] shadow-[2px_2px_0_#18181b] font-pixel text-[10px] font-black">
+                <button
+                  type="button"
+                  onClick={() => {
+                    sfx.click();
+                    setAutoSpin360(false);
+                    setMirrorAngleIdx(
+                      (i) => (i - 1 + TURNTABLE_ORDER.length) % TURNTABLE_ORDER.length
+                    );
+                  }}
+                  title={isVi ? 'Xoay góc trái' : 'Turn angle left'}
+                  className="px-1.5 py-0.5 hover:bg-amber-200 cursor-pointer"
+                >
+                  ◀
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    sfx.click();
+                    setAutoSpin360((v) => !v);
+                  }}
+                  title={isVi ? 'Xoay 360° kiểm tra mọi góc phối đồ' : 'Spin 360° outfit turntable'}
+                  className={`px-1.5 py-0.5 border-x border-[#18181b] cursor-pointer ${
+                    autoSpin360 ? 'bg-emerald-300 text-[#18181b]' : 'hover:bg-amber-200'
+                  }`}
+                >
+                  🔄 360°
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    sfx.click();
+                    setAutoSpin360(false);
+                    setMirrorAngleIdx((i) => (i + 1) % TURNTABLE_ORDER.length);
+                  }}
+                  title={isVi ? 'Xoay góc phải' : 'Turn angle right'}
+                  className="px-1.5 py-0.5 hover:bg-amber-200 cursor-pointer"
+                >
+                  ▶
+                </button>
+              </div>
+
               <button
                 type="button"
                 onClick={handleRandomizeOwned}
-                title="Randomize from Owned Wardrobe"
-                className="pixel-btn font-pixel px-2.5 py-0.5 bg-amber-300 hover:bg-amber-200 text-[#18181b] text-[10px] font-black cursor-pointer"
+                title={isVi ? 'Phối ngẫu nhiên đồ trong tủ' : 'Randomize from Owned Wardrobe'}
+                className="pixel-btn font-pixel px-2 py-0.5 bg-amber-300 hover:bg-amber-200 text-[#18181b] text-[10px] font-black cursor-pointer"
               >
-                🎲 MIX OWNED
+                {isVi ? '🎲 NGẪU NHIÊN' : '🎲 MIX'}
               </button>
               <button
                 type="button"
@@ -452,19 +555,28 @@ export const SceneCloset = ({
                   sfx.click();
                   setShowFgSilhouette((v) => !v);
                 }}
-                title="Switch Over-the-Shoulder vs Zoomed Mirror View"
+                title={
+                  isVi
+                    ? 'Đổi góc nhìn toàn phòng / phóng to gương'
+                    : 'Switch Over-the-Shoulder vs Zoomed Mirror View'
+                }
                 className={`pixel-btn font-pixel px-2 py-0.5 text-[10px] font-black cursor-pointer ${
                   showFgSilhouette ? 'bg-indigo-200 text-[#18181b]' : 'bg-white text-[#18181b]'
                 }`}
               >
-                {showFgSilhouette ? '🪞 ROOM' : '🔍 ZOOM'}
+                {showFgSilhouette
+                  ? isVi
+                    ? '🪞 PHÒNG'
+                    : '🪞 ROOM'
+                  : isVi
+                    ? '🔍 GƯƠNG'
+                    : '🔍 ZOOM'}
               </button>
             </div>
           </div>
 
           {/* 16:9 LOCKED PIXEL FITTING ROOM VIEWPORT */}
           <div className="relative w-full aspect-video rounded-sm border-2 border-[#18181b] overflow-hidden bg-[#f3dfc1] select-none shadow-[inset_0_0_12px_rgba(0,0,0,0.18)]">
-            {/* 1. Empty Wooden Wardrobe Fitting Room Background */}
             <OptionalImg
               src="/assets/backgrounds/closet_fitting_room_empty.png"
               alt="Boutique Fitting Room"
@@ -481,7 +593,7 @@ export const SceneCloset = ({
               }
             />
 
-            {/* 2. DYNAMIC PHYSICAL WOODEN WARDROBE CONTENTS (ONLY OWNED ITEMS!) */}
+            {/* DYNAMIC PHYSICAL WOODEN WARDROBE CONTENTS (ONLY OWNED ITEMS!) */}
             {showFgSilhouette ? (
               <WoodenWardrobeOverlay
                 unlockedItemIds={profile.unlockedItemIds}
@@ -493,7 +605,7 @@ export const SceneCloset = ({
               />
             ) : null}
 
-            {/* 3. EXACT MIRROR INNER GLASS PANE (Shows Mirror Reflection including Try-On Previews!) */}
+            {/* EXACT MIRROR INNER GLASS PANE */}
             <div
               className={`absolute overflow-hidden rounded-t-full transition-transform duration-300 ${
                 !showFgSilhouette ? 'scale-[1.32]' : ''
@@ -513,6 +625,7 @@ export const SceneCloset = ({
                     equipped={mirrorOutfit}
                     gender={gender}
                     mode="mirror"
+                    viewAngle={mirrorAngle}
                     size="fill"
                     empowerBurst={rummageTick > 0}
                   />
@@ -535,24 +648,26 @@ export const SceneCloset = ({
               />
             </div>
 
-            {/* 4. SHOP TRY-ON PRICE TAG BADGE (Visible whenever admiring unowned shop clothes!) */}
+            {/* SHOP TRY-ON PRICE TAG BADGE */}
             {tryOnItems.length > 0 ? (
               <div className="absolute top-2 left-2 z-30 flex items-center gap-1 rounded-xs border-2 border-[#18181b] bg-pink-200 px-2 py-0.5 shadow-[2px_2px_0_#18181b]">
                 <span className="font-pixel text-[9px] font-black text-[#18181b]">
-                  🏷️ TRYING ON ({tryOnItems.length})
+                  {isVi
+                    ? `🏷️ ĐANG THỬ (${tryOnItems.length})`
+                    : `🏷️ TRYING ON (${tryOnItems.length})`}
                 </span>
                 <button
                   type="button"
                   onClick={handleClearTryOn}
-                  title="Take off unpaid shop try-on items"
+                  title={isVi ? 'Cởi đồ thử của Shop' : 'Take off unpaid shop try-on items'}
                   className="font-pixel text-[9px] px-1 bg-[#18181b] text-amber-300 rounded-xs font-black cursor-pointer"
                 >
-                  ↩ OFF
+                  {isVi ? '↩ CỞI' : '↩ OFF'}
                 </button>
               </div>
             ) : null}
 
-            {/* 5. WARDROBE RUMMAGE CLOUD Bursting From the Open Wooden Closet When Changing Owned Clothes */}
+            {/* WARDROBE RUMMAGE CLOUD */}
             {rummageTick > 0 && showFgSilhouette ? (
               <div
                 key={`rum-${rummageTick}`}
@@ -567,10 +682,10 @@ export const SceneCloset = ({
               </div>
             ) : null}
 
-            {/* 6. REAL REAR-VIEW CHARACTER STANDING IN FRONT OF THE MIRROR */}
+            {/* REAL MULTI-ANGLE CHARACTER STANDING IN FRONT OF THE MIRROR */}
             {showFgSilhouette ? (
               <div
-                className="pointer-events-none absolute left-[13%] -bottom-[26%] w-[31%] aspect-[4/5] z-20 animate-mirror-breathe"
+                className="pointer-events-none absolute left-[13%] -bottom-[26%] w-[31%] aspect-[4/5] z-20"
                 style={{
                   filter:
                     'brightness(0.88) contrast(1.04) drop-shadow(2px -2px 0 rgba(254, 240, 138, 0.55)) drop-shadow(-3px 4px 4px rgba(24, 24, 27, 0.45))',
@@ -579,6 +694,7 @@ export const SceneCloset = ({
                 <BackStylist2D
                   equipped={mirrorOutfit}
                   gender={gender}
+                  viewAngle={fgRoomAngle}
                   className="w-full h-full object-contain"
                 />
               </div>
@@ -590,17 +706,19 @@ export const SceneCloset = ({
             <div className="flex items-center justify-between gap-2 rounded-sm bg-[#fffbeb] border-2 border-[#18181b] px-2.5 py-1.5 text-xs shadow-[2px_2px_0_#18181b]">
               <div className="flex items-center gap-1.5 min-w-0">
                 <span className="font-pixel font-black text-indigo-900">
-                  ⚡ {totalPreviewScore} PTS
+                  ⚡ {totalPreviewScore} {isVi ? 'ĐIỂM' : 'PTS'}
                 </span>
                 <span className="font-pixel text-[10px] px-1.5 py-0.5 rounded-xs bg-amber-200 border border-[#18181b] font-bold truncate">
                   {breakdown.dominantStyle
-                    ? STYLE_LABELS[breakdown.dominantStyle].name.split(' ')[0]
-                    : 'MIX'}
-                  {breakdown.hasFullSetBonus ? ' ★SET' : ''}
+                    ? getLocalizedStyle(breakdown.dominantStyle, lang).shortName
+                    : isVi
+                      ? 'PHỐI ĐA HỆ'
+                      : 'MIX'}
+                  {breakdown.hasFullSetBonus ? (isVi ? ' ★ĐỦ BỘ' : ' ★SET') : ''}
                 </span>
                 {tryOnItems.length > 0 ? (
                   <span className="font-pixel text-[9px] text-rose-700 font-black">
-                    (PREVIEW)
+                    {isVi ? '(XEM THỬ)' : '(PREVIEW)'}
                   </span>
                 ) : null}
               </div>
@@ -612,15 +730,21 @@ export const SceneCloset = ({
                 }}
                 className="font-pixel px-2 py-0.5 rounded-xs border border-[#18181b] bg-white hover:bg-amber-100 text-[10px] font-black cursor-pointer"
               >
-                {showScoreDetail ? 'HIDE' : 'ⓘ STATS'}
+                {showScoreDetail ? (isVi ? 'ẨN' : 'HIDE') : isVi ? 'ⓘ CHỈ SỐ' : 'ⓘ STATS'}
               </button>
             </div>
 
             {showScoreDetail ? (
               <div className="rounded-sm bg-[#fffbeb] border-2 border-[#18181b] px-2.5 py-1.5 text-[11px] grid grid-cols-3 gap-1 text-center font-bold">
-                <span>Base: {breakdown.baseOutfitScore}</span>
-                <span className="text-indigo-800">Theme: +{breakdown.themeMatchScore}</span>
-                <span className="text-purple-800">Set: +{breakdown.setBonusScore}</span>
+                <span>
+                  {isVi ? 'Gốc' : 'Base'}: {breakdown.baseOutfitScore}
+                </span>
+                <span className="text-indigo-800">
+                  {isVi ? 'Hợp đề' : 'Theme'}: +{breakdown.themeMatchScore}
+                </span>
+                <span className="text-purple-800">
+                  {isVi ? 'Nguyên bộ' : 'Set'}: +{breakdown.setBonusScore}
+                </span>
               </div>
             ) : null}
 
@@ -630,8 +754,12 @@ export const SceneCloset = ({
               className="pixel-btn font-pixel w-full py-2.5 font-black text-xs sm:text-sm bg-emerald-400 hover:bg-emerald-300 text-[#18181b] cursor-pointer"
             >
               {tryOnItems.length > 0
-                ? '🚶 WEAR OWNED FIT & STEP OUT →'
-                : '🚶 STEP OUT & FARM AURA →'}
+                ? isVi
+                  ? '🚶 MẶC ĐỒ TỦ & RA PHỐ SĂN AURA →'
+                  : '🚶 WEAR OWNED FIT & STEP OUT →'
+                : isVi
+                  ? '🚶 BƯỚC RA PHỐ & SĂN AURA →'
+                  : '🚶 STEP OUT & FARM AURA →'}
             </button>
           </div>
         </div>
@@ -655,7 +783,7 @@ export const SceneCloset = ({
                     : 'bg-white text-slate-700 hover:bg-amber-50'
                 }`}
               >
-                🏠 TỦ ĐỒ ({totalOwnedCount})
+                {isVi ? `🏠 TỦ ĐỒ (${totalOwnedCount})` : `🏠 MY CLOSET (${totalOwnedCount})`}
               </button>
 
               <button
@@ -672,7 +800,7 @@ export const SceneCloset = ({
                     : 'bg-white text-slate-700 hover:bg-pink-50'
                 }`}
               >
-                🛍️ SHOP THỬ ({totalShopCount})
+                {isVi ? `🛍️ SHOP THỬ (${totalShopCount})` : `🛍️ TRY SHOP (${totalShopCount})`}
               </button>
             </div>
 
@@ -699,7 +827,7 @@ export const SceneCloset = ({
                         ? 'bg-indigo-600 text-white shadow-[2px_2px_0_#18181b]'
                         : 'bg-white text-[#18181b] hover:bg-amber-100'
                     }`}
-                    title={tab.label}
+                    title={isVi ? tab.vi : tab.en}
                   >
                     <span>{tab.icon}</span>
                     <span className="ml-0.5 text-[8px] opacity-85">{slotCount}</span>
@@ -713,25 +841,37 @@ export const SceneCloset = ({
               <div className="py-10 text-center space-y-2">
                 <p className="font-pixel text-xs font-black text-slate-700">
                   {rackMode === 'shop'
-                    ? '🎉 ALL ITEMS IN THIS SLOT OWNED!'
-                    : 'NO ITEMS IN THIS SLOT YET'}
+                    ? isVi
+                      ? '🎉 BẠN ĐÃ SỞ HỮU HẾT MỤC NÀY!'
+                      : '🎉 ALL ITEMS IN THIS SLOT OWNED!'
+                    : isVi
+                      ? 'CHƯA CÓ MÓN NÀO TRONG MỤC NÀY'
+                      : 'NO ITEMS IN THIS SLOT YET'}
                 </p>
                 <button
                   type="button"
                   onClick={() => setRackMode(rackMode === 'closet' ? 'shop' : 'closet')}
                   className="pixel-btn font-pixel px-3 py-1.5 bg-amber-300 text-[#18181b] text-[10px] font-black cursor-pointer"
                 >
-                  {rackMode === 'closet' ? '🛍️ OPEN SHOP TRY-ON' : '🏠 VIEW IN MY CLOSET'}
+                  {rackMode === 'closet'
+                    ? isVi
+                      ? '🛍️ MỞ SHOP THỬ ĐỒ'
+                      : '🛍️ OPEN SHOP TRY-ON'
+                    : isVi
+                      ? '🏠 XEM TRONG TỦ ĐỒ'
+                      : '🏠 VIEW IN MY CLOSET'}
                 </button>
               </div>
             ) : (
               <div className="grid grid-cols-3 gap-2 max-h-[265px] overflow-y-auto pr-1">
                 {visibleItems.map((item) => {
+                  const locItem = getLocalizedItem(item, lang);
                   const owned = unlockedSet.has(item.id);
-                  const isEquippedOwned = owned && equipped[activeSlot] === item.id && !activeTryOn[activeSlot];
+                  const isEquippedOwned =
+                    owned && equipped[activeSlot] === item.id && !activeTryOn[activeSlot];
                   const isTryingOn = !owned && activeTryOn[activeSlot] === item.id;
                   const isSelected = activeInspectItem?.id === item.id;
-                  const styleMeta = STYLE_LABELS[item.primaryStyle];
+                  const styleMeta = getLocalizedStyle(item.primaryStyle, lang);
                   const canAfford = profile.coins >= item.price;
 
                   return (
@@ -764,7 +904,7 @@ export const SceneCloset = ({
                       <div className="w-14 h-16 flex items-center justify-center">
                         <OptionalImg
                           src={item.assetPath}
-                          alt={item.name}
+                          alt={locItem.name}
                           className="w-full h-full object-contain pixelated"
                           fallback={
                             <span
@@ -789,9 +929,13 @@ export const SceneCloset = ({
                         }`}
                       >
                         {isEquippedOwned
-                          ? '✓ WEARING'
+                          ? isVi
+                            ? '✓ ĐANG MẶC'
+                            : '✓ WEARING'
                           : owned
-                            ? 'WEAR'
+                            ? isVi
+                              ? 'MẶC'
+                              : 'WEAR'
                             : isTryingOn
                               ? `🏷️ ${item.price}C`
                               : `👁️ ${item.price}C`}
@@ -812,27 +956,30 @@ export const SceneCloset = ({
                 }}
                 className="mt-2 w-full py-1 rounded-xs border border-dashed border-[#18181b]/50 bg-pink-50 hover:bg-pink-100 font-pixel text-[9px] font-black text-pink-900 cursor-pointer"
               >
-                + TRY ON {shopSlotItems.length} MORE IN SHOP 🛍️
+                {isVi
+                  ? `+ THỬ THÊM ${shopSlotItems.length} MÓN TRONG SHOP 🛍️`
+                  : `+ TRY ON ${shopSlotItems.length} MORE IN SHOP 🛍️`}
               </button>
             ) : null}
           </div>
 
           {/* Compact Selected Item Dock (Try-On / Buy & Put in Closet / ⓘ Perk) */}
-          {activeInspectItem ? (
+          {activeInspectItem && locInspectItem ? (
             <div className="mt-2.5 pt-2.5 border-t-2 border-[#18181b]/20 space-y-1.5">
               <div className="flex items-center justify-between gap-1.5">
                 <div className="min-w-0">
                   <div className="flex items-center gap-1">
                     <p className="font-extrabold text-xs text-[#18181b] truncate">
-                      {activeInspectItem.name}
+                      {locInspectItem.name}
                     </p>
                     <span
                       className="font-pixel px-1.5 py-0.5 rounded-xs text-[8px] font-bold text-white shrink-0"
                       style={{
-                        backgroundColor: STYLE_LABELS[activeInspectItem.primaryStyle].badgeColor,
+                        backgroundColor: getLocalizedStyle(activeInspectItem.primaryStyle, lang)
+                          .badgeColor,
                       }}
                     >
-                      {STYLE_LABELS[activeInspectItem.primaryStyle].name.split(' ')[0]}
+                      {getLocalizedStyle(activeInspectItem.primaryStyle, lang).shortName}
                     </span>
                   </div>
                 </div>
@@ -846,7 +993,7 @@ export const SceneCloset = ({
                     }}
                     className="pixel-btn font-pixel px-2 py-1 bg-white hover:bg-amber-100 text-[#18181b] text-[10px] font-black cursor-pointer"
                   >
-                    {showItemDetail ? 'HIDE' : 'ⓘ'}
+                    {showItemDetail ? (isVi ? 'ẨN' : 'HIDE') : 'ⓘ'}
                   </button>
 
                   {!activeInspectOwned ? (
@@ -856,7 +1003,9 @@ export const SceneCloset = ({
                       onClick={() => void handleBuySelected(activeInspectItem)}
                       className="pixel-btn font-pixel px-2.5 py-1 bg-amber-300 hover:bg-amber-200 disabled:opacity-50 text-[#18181b] text-[10px] font-black cursor-pointer"
                     >
-                      🛒 BUY {activeInspectItem.price}C
+                      {isVi
+                        ? `🛒 MUA ${activeInspectItem.price}C`
+                        : `🛒 BUY ${activeInspectItem.price}C`}
                     </button>
                   ) : equipped[activeSlot] !== activeInspectItem.id || activeTryOn[activeSlot] ? (
                     <button
@@ -864,7 +1013,7 @@ export const SceneCloset = ({
                       onClick={() => handleEquipOwnedItem(activeSlot, activeInspectItem)}
                       className="pixel-btn font-pixel px-2.5 py-1 bg-emerald-400 text-[#18181b] text-[10px] font-black cursor-pointer"
                     >
-                      WEAR
+                      {isVi ? 'MẶC' : 'WEAR'}
                     </button>
                   ) : null}
                 </div>
@@ -872,8 +1021,7 @@ export const SceneCloset = ({
 
               {showItemDetail ? (
                 <div className="rounded-xs bg-amber-100/90 border border-[#18181b] px-2.5 py-1.5 text-[11px] text-[#18181b]">
-                  <strong>{activeInspectItem.traitLabel}:</strong>{' '}
-                  {activeInspectItem.traitDescription}
+                  <strong>{locInspectItem.traitLabel}:</strong> {locInspectItem.traitDescription}
                 </div>
               ) : null}
             </div>
