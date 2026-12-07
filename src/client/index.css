@@ -1,0 +1,606 @@
+@import 'tailwindcss';
+
+/* ================= FLUID ARTICULATED CHARACTER & CATWALK MOTION ================= */
+
+@keyframes legStrideLeft {
+  0%,
+  100% {
+    transform: translateY(-6px) scale(1.045) rotate(-2.5deg);
+    filter: brightness(1.06);
+  }
+  50% {
+    transform: translateY(2px) scale(0.955) rotate(2deg);
+    filter: brightness(0.86);
+  }
+}
+
+@keyframes legStrideRight {
+  0%,
+  100% {
+    transform: translateY(2px) scale(0.955) rotate(-2deg);
+    filter: brightness(0.86);
+  }
+  50% {
+    transform: translateY(-6px) scale(1.045) rotate(2.5deg);
+    filter: brightness(1.06);
+  }
+}
+
+@keyframes hipSwagger {
+  0%,
+  100% {
+    transform: translateX(-2.5px) rotate(-1.8deg);
+  }
+  50% {
+    transform: translateX(2.5px) rotate(1.8deg);
+  }
+}
+
+@keyframes torsoContrapposto {
+  0%,
+  100% {
+    transform: translateY(-1px) rotate(2.2deg) scaleX(0.985);
+  }
+  25% {
+    transform: translateY(-3.5px) rotate(0deg) scaleX(1);
+  }
+  50% {
+    transform: translateY(-1px) rotate(-2.2deg) scaleX(0.985);
+  }
+  75% {
+    transform: translateY(-3.5px) rotate(0deg) scaleX(1);
+  }
+}
+
+@keyframes headPoise {
+  0%,
+  100% {
+    transform: translateY(-1px) rotate(-1.8deg);
+  }
+  50% {
+    transform: translateY(-2.5px) rotate(1.8deg);
+  }
+}
+
+/* Multi-Beat Real-Life Supermodel Pose Sequence */
+@keyframes supermodelPoseTorso {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0deg) scaleX(1);
+  }
+  18%,
+  36% {
+    transform: translateX(-3px) translateY(-3px) rotate(-3.4deg) scaleX(0.95);
+  }
+  55%,
+  75% {
+    transform: translateX(3px) translateY(-4px) rotate(3.2deg) scaleX(0.95);
+  }
+  88% {
+    transform: translateY(-2px) rotate(-1deg) scaleX(1.02);
+  }
+}
+
+@keyframes supermodelPoseHead {
+  0%,
+  100% {
+    transform: rotate(0deg) translateY(0);
+  }
+  18%,
+  36% {
+    transform: rotate(3.6deg) translateY(-3px);
+  }
+  55%,
+  75% {
+    transform: rotate(-3.4deg) translateY(-4px);
+  }
+}
+
+@keyframes supermodelPoseLegFront {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  18%,
+  36% {
+    transform: translateX(-2px) translateY(-3px) scale(1.035);
+    filter: brightness(1.05);
+  }
+  55%,
+  75% {
+    transform: translateX(1px) translateY(1px) scale(0.97);
+    filter: brightness(0.9);
+  }
+}
+
+@keyframes mirrorBreathe {
+  0%,
+  100% {
+    transform: translateY(0px) scaleY(1);
+  }
+  50% {
+    transform: translateY(-2.5px) scaleY(1.012);
+  }
+}
+
+@keyframes mirrorHeadCheck {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  30% {
+    transform: rotate(-2deg) translateY(-1px);
+  }
+  70% {
+    transform: rotate(2deg) translateY(-1px);
+  }
+}
+
+/* Catwalk Entrance: Emerges from backstage arch in deep perspective & struts forward */
+@keyframes catwalkApproach {
+  0% {
+    transform: translateY(-76px) scale(0.54);
+    filter: brightness(0.75);
+  }
+  72% {
+    transform: translateY(4px) scale(1.04);
+    filter: brightness(1.05);
+  }
+  86% {
+    transform: translateY(-3px) scale(0.99);
+    filter: brightness(1.08);
+  }
+  100% {
+    transform: translateY(0px) scale(1);
+    filter: brightness(1);
+  }
+}
+
+/* Spotlight Cone Sweeping Across Stage */
+@keyframes spotlightSweep {
+  0%,
+  100% {
+    transform: rotate(-9deg) scaleX(1);
+    opacity: 0.45;
+  }
+  50% {
+    transform: rotate(9deg) scaleX(1.12);
+    opacity: 0.72;
+  }
+}
+
+/* ================= MIRROR, RUMMAGE, CLOTHES REWARD & LOOT JUICE ================= */
+
+@keyframes mirrorGlassSheen {
+  0% {
+    transform: translateX(-140%) skewX(-22deg);
+    opacity: 0;
+  }
+  35% {
+    opacity: 0.75;
+  }
+  100% {
+    transform: translateX(220%) skewX(-22deg);
+    opacity: 0;
+  }
+}
+
+@keyframes closetRummageShake {
+  0%,
+  100% {
+    transform: rotate(0deg) scale(1);
+  }
+  20% {
+    transform: rotate(-4deg) scale(1.05, 0.96);
+  }
+  45% {
+    transform: rotate(4.5deg) scale(0.96, 1.05);
+  }
+  70% {
+    transform: rotate(-3deg) scale(1.03, 0.98);
+  }
+}
+
+@keyframes rummageCloudPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.45) translateY(14px) rotate(-8deg);
+  }
+  35% {
+    opacity: 1;
+    transform: scale(1.08) translateY(-6px) rotate(4deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.22) translateY(-18px) rotate(10deg);
+  }
+}
+
+@keyframes empowerPop {
+  0% {
+    transform: scale(1) translateY(0);
+  }
+  30% {
+    transform: scale(1.12, 0.9) translateY(3px);
+  }
+  60% {
+    transform: scale(0.96, 1.1) translateY(-10px);
+    filter: brightness(1.35);
+  }
+  100% {
+    transform: scale(1) translateY(0);
+    filter: brightness(1);
+  }
+}
+
+@keyframes auraRingRise {
+  0% {
+    bottom: 4%;
+    opacity: 0.95;
+    transform: translateX(-50%) scaleX(0.75) scaleY(0.8);
+  }
+  100% {
+    bottom: 78%;
+    opacity: 0;
+    transform: translateX(-50%) scaleX(1.22) scaleY(1.1);
+  }
+}
+
+@keyframes orbFlyToClothes {
+  0% {
+    opacity: 1;
+    transform: translate(var(--orb-x, 40px), 70px) scale(0.6);
+  }
+  60% {
+    opacity: 1;
+    transform: translate(calc(var(--orb-x, 40px) * 0.25), -12px) scale(1.25);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(0px, -36px) scale(0.2);
+  }
+}
+
+@keyframes lootChestSquashPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.4) translateY(30px);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(1.16, 0.84) translateY(6px);
+  }
+  72% {
+    transform: scale(0.94, 1.08) translateY(-10px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes lootItemArc {
+  0% {
+    opacity: 0;
+    transform: translateY(48px) scale(0.3) rotate(-12deg);
+  }
+  58% {
+    opacity: 1;
+    transform: translateY(-16px) scale(1.14) rotate(4deg);
+  }
+  80% {
+    transform: translateY(3px) scale(0.97) rotate(-2deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0px) scale(1) rotate(0deg);
+  }
+}
+
+@keyframes sunburstSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes parallaxScroll {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes auraPulse {
+  0%,
+  100% {
+    opacity: 0.72;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+}
+
+@keyframes stampSlam {
+  0% {
+    opacity: 0;
+    transform: scale(1.7) rotate(-14deg) translateY(-10px);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(0.92) rotate(-3deg) translateY(1px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(-4deg) translateY(0);
+  }
+}
+
+@keyframes quizShake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-5px);
+  }
+  40% {
+    transform: translateX(5px);
+  }
+  60% {
+    transform: translateX(-4px);
+  }
+  80% {
+    transform: translateX(3px);
+  }
+}
+
+@keyframes pixelScanline {
+  0% {
+    top: 10%;
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 0.9;
+  }
+  100% {
+    top: 86%;
+    opacity: 0.25;
+  }
+}
+
+@keyframes pixelFlash {
+  0%,
+  72%,
+  100% {
+    opacity: 0.15;
+    transform: scale(0.85);
+  }
+  78%,
+  86% {
+    opacity: 1;
+    transform: scale(1.25);
+  }
+}
+
+@keyframes pixelFloatSlow {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+@keyframes pixelSpinStep {
+  0% {
+    transform: rotate(0deg);
+  }
+  25% {
+    transform: rotate(90deg);
+  }
+  50% {
+    transform: rotate(180deg);
+  }
+  75% {
+    transform: rotate(270deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes confettiDrop {
+  0% {
+    transform: translateY(-12px) rotate(0deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(280px) rotate(240deg);
+    opacity: 0;
+  }
+}
+
+/* ================= UTILITY ANIMATION CLASSES ================= */
+
+.animate-leg-left {
+  animation: legStrideLeft 0.56s ease-in-out infinite;
+}
+
+.animate-leg-right {
+  animation: legStrideRight 0.56s ease-in-out infinite;
+}
+
+.animate-hip-swagger {
+  animation: hipSwagger 0.56s ease-in-out infinite;
+}
+
+.animate-torso-strut {
+  animation: torsoContrapposto 0.56s ease-in-out infinite;
+}
+
+.animate-head-poise {
+  animation: headPoise 0.56s ease-in-out infinite;
+}
+
+.animate-pose-torso {
+  animation: supermodelPoseTorso 3.8s ease-in-out infinite;
+}
+
+.animate-pose-head {
+  animation: supermodelPoseHead 3.8s ease-in-out infinite;
+}
+
+.animate-pose-leg {
+  animation: supermodelPoseLegFront 3.8s ease-in-out infinite;
+}
+
+.animate-mirror-breathe {
+  animation: mirrorBreathe 2.6s ease-in-out infinite;
+}
+
+.animate-mirror-head {
+  animation: mirrorHeadCheck 4.2s ease-in-out infinite;
+}
+
+.animate-catwalk-approach {
+  animation: catwalkApproach 2.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-spotlight-sweep {
+  animation: spotlightSweep 4.5s ease-in-out infinite;
+}
+
+.animate-mirror-sheen {
+  animation: mirrorGlassSheen 0.75s ease-out forwards;
+}
+
+.animate-closet-rummage {
+  animation: closetRummageShake 0.42s ease-in-out;
+}
+
+.animate-rummage-cloud {
+  animation: rummageCloudPop 0.68s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-empower-pop {
+  animation: empowerPop 0.62s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.animate-aura-ring {
+  animation: auraRingRise 1.35s ease-out infinite;
+}
+
+.animate-orb-fly {
+  animation: orbFlyToClothes 0.75s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-loot-chest {
+  animation: lootChestSquashPop 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-loot-item {
+  animation: lootItemArc 0.68s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-sunburst {
+  animation: sunburstSpin 12s linear infinite;
+}
+
+.animate-parallax {
+  animation: parallaxScroll 12s linear infinite;
+}
+
+.animate-aura-pulse {
+  animation: auraPulse 1.6s ease-in-out infinite;
+}
+
+.animate-stamp-slam {
+  animation: stampSlam 0.36s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-quiz-shake {
+  animation: quizShake 0.32s steps(4, end);
+}
+
+.animate-pixel-scanline {
+  animation: pixelScanline 2.1s linear infinite;
+}
+
+.animate-pixel-flash {
+  animation: pixelFlash 2.2s steps(2, end) infinite;
+}
+
+.animate-pixel-float {
+  animation: pixelFloatSlow 1.8s ease-in-out infinite;
+}
+
+.animate-pixel-spin {
+  animation: pixelSpinStep 0.8s steps(4, end) infinite;
+}
+
+.animate-confetti-drop {
+  animation: confettiDrop 2.1s linear infinite;
+}
+
+/* ================= PIXEL ART & TACTILE SURFACES ================= */
+
+.pixelated {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+.avatar-3d-pop {
+  filter: drop-shadow(-2px -2px 0 rgba(255, 251, 235, 0.72))
+    drop-shadow(3px 5px 0 rgba(15, 23, 42, 0.52));
+}
+
+.font-pixel {
+  font-family: ui-monospace, 'Cascadia Mono', 'SFMono-Regular', Menlo, Consolas, monospace;
+  letter-spacing: 0.03em;
+}
+
+.pixel-panel {
+  border: 2px solid #18181b;
+  box-shadow: 4px 4px 0 #18181b;
+  border-radius: 6px;
+}
+
+.pixel-panel-sm {
+  border: 2px solid #18181b;
+  box-shadow: 2px 2px 0 #18181b;
+  border-radius: 4px;
+}
+
+.pixel-btn {
+  border: 2px solid #18181b;
+  box-shadow: 3px 3px 0 #18181b;
+  border-radius: 5px;
+  transition: transform 80ms ease, box-shadow 80ms ease;
+}
+
+.pixel-btn:active:not(:disabled) {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 #18181b;
+}
+
+.pixel-memo {
+  background-color: #fef3c7;
+  border: 2px solid #18181b;
+  box-shadow: 3px 3px 0 #18181b;
+  border-radius: 4px;
+}
+
+.pixel-stamp {
+  border: 2px dashed currentColor;
+  border-radius: 3px;
+  transform: rotate(-4deg);
+  display: inline-block;
+}
