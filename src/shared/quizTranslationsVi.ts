@@ -10,6 +10,11 @@ import {
   resolveVaultOpenVibeVi,
   resolveVaultTrueFalseVi,
 } from './quizVault5000.ts';
+import {
+  tryLocalizeRegionalFact,
+  tryLocalizeRegionalOpenVibe,
+  tryLocalizeRegionalTf,
+} from './regionalQuizVault.ts';
 
 export type OpenVibeTranslation = {
   prompt: string;
@@ -917,6 +922,8 @@ export const localizeOpenVibeQuestion = (
   q: OpenVibeQuestion,
   lang: Language
 ): OpenVibeQuestion => {
+  const regional = tryLocalizeRegionalOpenVibe(q, lang);
+  if (regional) return regional;
   if (lang !== 'vi') return q;
   const vi = OPEN_VIBE_VI[q.id] ?? resolveVaultOpenVibeVi(q.id);
   if (!vi) return q;
@@ -941,6 +948,8 @@ export const localizeTrueFalseQuestion = (
   q: TrueFalseQuestion,
   lang: Language
 ): TrueFalseQuestion => {
+  const regional = tryLocalizeRegionalTf(q, lang);
+  if (regional) return regional;
   if (lang !== 'vi') return q;
   const vi = TRUE_FALSE_VI[q.id] ?? resolveVaultTrueFalseVi(q.id);
   if (!vi) return q;
@@ -952,6 +961,8 @@ export const localizeTrueFalseQuestion = (
 };
 
 export const localizeQuizQuestion = (q: QuizQuestion, lang: Language): QuizQuestion => {
+  const regional = tryLocalizeRegionalFact(q, lang);
+  if (regional) return regional;
   if (lang !== 'vi') return q;
   const vi = QUIZ_FACT_VI[q.id] ?? resolveVaultFactVi(q.id);
   if (!vi) return q;

@@ -393,6 +393,6 @@ server.listen(port, '127.0.0.1', () => {
   console.log(`   👉 Splash Feed Card:  http://localhost:${port}/`);
   console.log(`   👉 Direct Game View:  http://localhost:${port}/game.html`);
   console.log(`   💰 Cheat +1000 Coins: http://localhost:${port}/cheat/coins`);
-  console.log(`   🧥 Unlock All 45:     http://localhost:${port}/cheat/unlock-all`);
+  console.log(`   🧥 Unlock All 85:     http://localhost:${port}/cheat/unlock-all`);
   console.log(`   🔄 Reset Fresh Save:  http://localhost:${port}/reset\n`);
 });

@@ -2,6 +2,17 @@ import { useEffect, useRef } from 'react';
 import type { RefObject } from 'react';
 import type { GarmentElement } from '../../shared/types';
 
+export type OutfitAuraTheme =
+  | 'cyber_neon'
+  | 'cozy_blossom'
+  | 'elegant_regal'
+  | 'hiphop_street'
+  | 'y2k_idol'
+  | 'vintage_retro'
+  | 'avant_prism'
+  | 'freestyle_mix'
+  | 'daily_breeze';
+
 const ELEMENT_PALETTES: Record<GarmentElement, [string, string, string, string]> = {
   neon: ['#ff2a85', '#00f0ff', '#39ff14', '#ffffff'],
   water: ['#009dff', '#38bdf8', '#7dd3fc', '#ffffff'],
@@ -11,6 +22,18 @@ const ELEMENT_PALETTES: Record<GarmentElement, [string, string, string, string]>
   sand: ['#facc15', '#eab308', '#f97316', '#fef3c7'],
   leaf: ['#22c55e', '#4ade80', '#f472b6', '#fde047'],
   creature: ['#22d3ee', '#c084fc', '#f472b6', '#fef08a'],
+};
+
+const OUTFIT_THEME_PALETTES: Record<OutfitAuraTheme, [string, string, string, string]> = {
+  cyber_neon: ['#00f0ff', '#ff2a85', '#39ff14', '#ffffff'],
+  cozy_blossom: ['#f472b6', '#4ade80', '#fde047', '#fffbeb'],
+  elegant_regal: ['#fde047', '#c084fc', '#bae6fd', '#ffffff'],
+  hiphop_street: ['#ef4444', '#f97316', '#facc15', '#38bdf8'],
+  y2k_idol: ['#f472b6', '#67e8f9', '#c084fc', '#fef08a'],
+  vintage_retro: ['#f59e0b', '#fde68a', '#fb923c', '#fffbeb'],
+  avant_prism: ['#ec4899', '#22d3ee', '#facc15', '#a855f7'],
+  freestyle_mix: ['#22d3ee', '#f472b6', '#facc15', '#4ade80'],
+  daily_breeze: ['#7dd3fc', '#fde68a', '#bae6fd', '#ffffff'],
 };
 
 const JACKPOT_PALETTE = [
@@ -69,6 +92,247 @@ type BurstSpark = {
 };
 
 const px = (n: number): number => Math.round(n);
+
+/**
+ * Strict Front-Plane Face/Head/Mouth Exclusion Zone:
+ * Any particle, trail dot, ribbon node, lightning arc, or neon filament in front (`z >= 0`)
+ * that enters the head/face/mouth region is routed behind (`bCtx`) so no pixel square
+ * ever covers the character's mouth, eyes, or face!
+ */
+const isOverFaceFrontZone = (x: number, y: number, width: number, height: number): boolean =>
+  Math.abs(x - width * 0.5) < width * 0.22 && y > height * 0.05 && y < height * 0.44;
+
+const drawPixelHeart = (
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  mainColor: string,
+  hiColor: string
+) => {
+  const ix = px(x);
+  const iy = px(y);
+  ctx.fillStyle = '#18181b';
+  ctx.fillRect(ix - 3, iy - 2, 3, 3);
+  ctx.fillRect(ix + 1, iy - 2, 3, 3);
+  ctx.fillRect(ix - 3, iy, 7, 2);
+  ctx.fillRect(ix - 2, iy + 2, 5, 1);
+  ctx.fillRect(ix - 1, iy + 3, 3, 1);
+  ctx.fillRect(ix, iy + 4, 1, 1);
+
+  ctx.fillStyle = mainColor;
+  ctx.fillRect(ix - 2, iy - 1, 2, 2);
+  ctx.fillRect(ix + 1, iy - 1, 2, 2);
+  ctx.fillRect(ix - 2, iy, 5, 2);
+  ctx.fillRect(ix - 1, iy + 2, 3, 1);
+  ctx.fillRect(ix, iy + 3, 1, 1);
+
+  ctx.fillStyle = hiColor;
+  ctx.fillRect(ix - 2, iy - 1, 1, 1);
+};
+
+const drawPixelMusicNote = (
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  mainColor: string,
+  hiColor: string
+) => {
+  const ix = px(x);
+  const iy = px(y);
+  ctx.fillStyle = '#18181b';
+  ctx.fillRect(ix - 2, iy + 1, 4, 3);
+  ctx.fillRect(ix, iy - 3, 3, 6);
+  ctx.fillRect(ix + 2, iy - 2, 2, 2);
+
+  ctx.fillStyle = mainColor;
+  ctx.fillRect(ix - 1, iy + 1, 2, 2);
+  ctx.fillRect(ix + 1, iy - 2, 1, 4);
+  ctx.fillRect(ix + 2, iy - 2, 1, 1);
+
+  ctx.fillStyle = hiColor;
+  ctx.fillRect(ix - 1, iy + 1, 1, 1);
+};
+
+const drawPixelCyberGlyph = (
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  mainColor: string,
+  hiColor: string,
+  t: number,
+  phase: number
+) => {
+  const ix = px(x);
+  const iy = px(y);
+  const pulse = Math.sin(t * 12 + phase) > 0;
+  ctx.fillStyle = mainColor;
+  ctx.fillRect(ix, iy - 2, 1, 1);
+  ctx.fillRect(ix, iy + 2, 1, 1);
+  ctx.fillRect(ix - 2, iy, 1, 1);
+  ctx.fillRect(ix + 2, iy, 1, 1);
+  if (pulse) {
+    ctx.fillRect(ix - 1, iy - 1, 3, 3);
+    ctx.fillStyle = '#090d16';
+    ctx.fillRect(ix, iy, 1, 1);
+  }
+  ctx.fillStyle = hiColor;
+  ctx.fillRect(ix, iy, 1, 1);
+};
+
+const drawStreetBassEqualizer = (
+  bCtx: CanvasRenderingContext2D,
+  cx: number,
+  width: number,
+  height: number,
+  t: number,
+  palette: [string, string, string, string]
+) => {
+  const baseY = px(height * 0.86);
+  const offsets = [-3, -2, -1, 1, 2, 3];
+  for (let i = 0; i < offsets.length; i += 1) {
+    const off = offsets[i]!;
+    const side = off < 0 ? -1 : 1;
+    const tier = Math.abs(off);
+    const bx = px(cx + side * (width * 0.16 + tier * 5));
+    const amp = 2 + Math.floor((Math.sin(t * 13 + tier * 1.4 + (side > 0 ? 0.7 : 0)) * 0.5 + 0.5) * (9 - tier * 1.5));
+    bCtx.globalAlpha = 0.78;
+    bCtx.fillStyle = '#18181b';
+    bCtx.fillRect(bx - 1, baseY - amp - 1, 4, amp + 2);
+    bCtx.fillStyle = tier === 1 ? palette[2] : tier === 2 ? palette[1] : palette[0];
+    bCtx.fillRect(bx, baseY - amp, 2, amp);
+    bCtx.fillStyle = '#ffffff';
+    bCtx.fillRect(bx, baseY - amp, 2, 1);
+  }
+  bCtx.globalAlpha = 1;
+};
+
+/**
+ * Anatomical Silhouette Radius Curve (`u = 0` at ankles -> `u = 1` behind upper shoulders/crown)
+ * so 3D neon currents hug and envelop the body contour instead of forming a flat rigid ring.
+ */
+const getBodyContourRadiusX = (u: number, width: number): number => {
+  const stops: Array<[number, number]> = [
+    [0.0, 0.122],  // Ankles & shoes
+    [0.24, 0.138], // Calves & knees
+    [0.48, 0.118], // Tucked waist
+    [0.74, 0.178], // Chest, jacket & arms
+    [0.9, 0.166],  // Collar & shoulders
+    [1.0, 0.148],  // Halo behind upper head
+  ];
+  for (let i = 0; i < stops.length - 1; i += 1) {
+    const [u0, r0] = stops[i]!;
+    const [u1, r1] = stops[i + 1]!;
+    if (u <= u1) {
+      const f = (u - u0) / Math.max(0.001, u1 - u0);
+      const smooth = 0.5 - 0.5 * Math.cos(f * Math.PI);
+      return width * (r0 + (r1 - r0) * smooth);
+    }
+  }
+  return width * 0.148;
+};
+
+/**
+ * 3D Multi-Strand Body-Enveloping Flowing Neon Plasma Currents:
+ * Braids continuous ascending & counter-weaving 3D helical energy streams + contour-hugging
+ * silhouette rim filaments behind (`z < 0`, `bCtx`) and across (`z >= 0`, `fCtx`) the body!
+ */
+const drawBodyEnvelopingNeonStreams = (
+  bCtx: CanvasRenderingContext2D,
+  fCtx: CanvasRenderingContext2D,
+  t: number,
+  width: number,
+  height: number,
+  palette: [string, string, string, string],
+  strength: number
+) => {
+  if (strength <= 0) return;
+  const cx = width * 0.5;
+  const yBottom = height * 0.87;
+  const yTop = height * 0.19;
+  const strandCount = strength >= 3 ? 4 : strength === 2 ? 3 : 2;
+  const samples = 48;
+
+  // 1. Body-Contour Outer Rim Neon Sheath Filaments (Left & Right silhouette-hugging currents)
+  if (strength >= 2) {
+    for (const side of [-1, 1] as const) {
+      const rimCol = side < 0 ? palette[0] : palette[1];
+      for (let s = 0; s <= 34; s += 1) {
+        const u = s / 34;
+        const flow = (((u * 2.3 - t * 1.55 + (side > 0 ? 0.45 : 0)) % 1) + 1) % 1;
+        if (flow > 0.72) continue;
+        const pulse = Math.sin((flow / 0.72) * Math.PI);
+        if (pulse < 0.14) continue;
+
+        const y = yBottom - u * (yBottom - yTop);
+        const rx = getBodyContourRadiusX(u, width);
+        const ripple = 1.01 + 0.075 * Math.sin(u * 11 - t * 6.8 + side * 1.4);
+        const x = cx + side * rx * ripple;
+        const ix = px(x);
+        const iy = px(y);
+
+        bCtx.globalAlpha = 0.26 * pulse;
+        bCtx.fillStyle = rimCol;
+        bCtx.fillRect(ix - 2, iy - 1, 4, 3);
+
+        bCtx.globalAlpha = 0.82 * pulse;
+        bCtx.fillStyle = pulse > 0.78 ? '#ffffff' : rimCol;
+        bCtx.fillRect(ix - 1, iy, 2, 2);
+      }
+    }
+  }
+
+  // 2. Intertwined 3D Helical Body-Wrapping Neon Plasma Currents
+  for (let st = 0; st < strandCount; st += 1) {
+    const dir = st % 2 === 0 ? 1 : -1;
+    const turns = st < 2 ? 1.75 : 1.4;
+    const speed = 2.65 + st * 0.32;
+    const phaseOffset = (st * Math.PI * 2) / strandCount;
+    const primaryCol = palette[st % 3]!;
+    const secondaryCol = palette[(st + 1) % 3]!;
+
+    for (let i = 0; i <= samples; i += 1) {
+      const u = i / samples;
+      // Travelling wave packets so currents visibly chase and flow continuously around the body!
+      const packet = (((u * 1.95 - t * (1.28 + st * 0.16) + st * 0.29) % 1) + 1) % 1;
+      if (packet > 0.76) continue;
+      const pulse = Math.sin((packet / 0.76) * Math.PI);
+      if (pulse < 0.12) continue;
+
+      const breathe = 1 + 0.05 * Math.sin(t * 3.4 + u * 5.2 + st);
+      const rx = getBodyContourRadiusX(u, width) * breathe;
+      const theta = dir * (u * Math.PI * 2 * turns) - dir * t * speed + phaseOffset;
+      const z = Math.sin(theta);
+      const x = cx + Math.cos(theta) * rx;
+      const y = yBottom - u * (yBottom - yTop) + Math.sin(theta * 2) * 2.2;
+
+      const useBack = z < 0 || isOverFaceFrontZone(x, y, width, height);
+      const ctx = useBack ? bCtx : fCtx;
+      const depthGain = z < 0 ? 0.68 : 1.0;
+      const ix = px(x);
+      const iy = px(y);
+
+      // Soft outer neon halo
+      ctx.globalAlpha = 0.24 * pulse * depthGain;
+      ctx.fillStyle = primaryCol;
+      ctx.fillRect(ix - 2, iy - 2, 4, 4);
+
+      // Saturated flowing neon stream body
+      ctx.globalAlpha = 0.86 * pulse * depthGain;
+      ctx.fillStyle = pulse > 0.55 ? primaryCol : secondaryCol;
+      ctx.fillRect(ix - 1, iy - 1, 2, 2);
+
+      // White-hot plasma filament core at wave crest
+      if (pulse > 0.74) {
+        ctx.globalAlpha = 0.96 * depthGain;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(ix, iy, 1, 1);
+      }
+    }
+  }
+
+  bCtx.globalAlpha = 1;
+  fCtx.globalAlpha = 1;
+};
 
 const drawPixelStar = (
   ctx: CanvasRenderingContext2D,
@@ -318,6 +582,9 @@ export const PixelDualPlaneSwarm = (params: {
   ambientColors: string[];
   intensity: number;
   burstKey: number;
+  outfitTheme?: OutfitAuraTheme | undefined;
+  outfitPalette?: string[] | undefined;
+  neonWrapStrength?: number | undefined;
   width?: number;
   height?: number;
 }): null => {
@@ -328,6 +595,9 @@ export const PixelDualPlaneSwarm = (params: {
     ambientColors,
     intensity,
     burstKey,
+    outfitTheme,
+    outfitPalette,
+    neonWrapStrength = 0,
     width = 180,
     height = 190,
   } = params;
@@ -338,12 +608,17 @@ export const PixelDualPlaneSwarm = (params: {
   useEffect(() => {
     if (burstKey !== prevBurstKeyRef.current && burstKey > 0) {
       prevBurstKeyRef.current = burstKey;
+      const themeColors = outfitTheme ? OUTFIT_THEME_PALETTES[outfitTheme] : null;
       const palette =
         activeElements.length > 0
           ? activeElements.flatMap((e) => ELEMENT_PALETTES[e])
-          : ambientColors.length > 0
-            ? [...ambientColors, '#fde047', '#00f0ff', '#ffffff']
-            : JACKPOT_PALETTE;
+          : outfitPalette && outfitPalette.length >= 2
+            ? [...outfitPalette, ...(themeColors ?? ['#ffffff'])]
+            : themeColors
+              ? [...themeColors]
+              : ambientColors.length > 0
+                ? [...ambientColors, '#fde047', '#00f0ff', '#ffffff']
+                : JACKPOT_PALETTE;
 
       const nextSparks: BurstSpark[] = [];
       const count = 26;
@@ -372,12 +647,19 @@ export const PixelDualPlaneSwarm = (params: {
       }
       burstSparksRef.current = [...burstSparksRef.current.slice(-80), ...nextSparks];
     }
-  }, [burstKey, activeElements, ambientColors, width, height]);
+  }, [burstKey, activeElements, ambientColors, outfitTheme, outfitPalette, width, height]);
 
-  const elemsKey = activeElements.join(',') + '|' + ambientColors.join(',') + '|' + intensity;
+  const elemsKey = [
+    activeElements.join(','),
+    ambientColors.join(','),
+    String(intensity),
+    outfitTheme ?? '',
+    (outfitPalette ?? []).join(','),
+    String(neonWrapStrength),
+  ].join('|');
 
   useEffect(() => {
-    if (intensity <= 0 && burstSparksRef.current.length === 0) {
+    if (intensity <= 0 && neonWrapStrength <= 0 && burstSparksRef.current.length === 0) {
       const bCtx = backCanvasRef.current?.getContext('2d');
       const fCtx = frontCanvasRef.current?.getContext('2d');
       bCtx?.clearRect(0, 0, width, height);
@@ -385,44 +667,100 @@ export const PixelDualPlaneSwarm = (params: {
       return;
     }
 
-    const parsedElems = elemsKey.split('|')[0] ?? '';
+    const parts = elemsKey.split('|');
+    const parsedElems = parts[0] ?? '';
+    const activeTheme = (parts[3] || undefined) as OutfitAuraTheme | undefined;
+    const customColors = (parts[4] ?? '').split(',').filter(Boolean);
+
+    const themeFallbackElems: Record<OutfitAuraTheme, GarmentElement[]> = {
+      cyber_neon: ['neon', 'electric'],
+      cozy_blossom: ['leaf', 'light'],
+      elegant_regal: ['light', 'water'],
+      hiphop_street: ['sand', 'electric'],
+      y2k_idol: ['creature', 'water'],
+      vintage_retro: ['sand', 'light'],
+      avant_prism: ['creature', 'earth'],
+      freestyle_mix: ['creature', 'neon', 'leaf'],
+      daily_breeze: ['light', 'water'],
+    };
+
     const elems: GarmentElement[] =
       parsedElems.length > 0
         ? (parsedElems.split(',') as GarmentElement[])
-        : ['light', 'creature', 'neon'];
+        : activeTheme
+          ? themeFallbackElems[activeTheme]
+          : ['light', 'creature', 'neon'];
 
-    // 3 to 5 Wide-Sweeping 3D Helical & Figure-8 Pixel Ribbons / Spirit Dragons!
-    const ribbonCount = Math.min(5, Math.max(3, intensity + 2));
+    const baseThemePal = activeTheme
+      ? OUTFIT_THEME_PALETTES[activeTheme]
+      : ELEMENT_PALETTES[elems[0] ?? 'neon'];
+    const resolvedThemePalette: [string, string, string, string] = [
+      customColors[0] ?? baseThemePal[0],
+      customColors[1] ?? baseThemePal[1],
+      customColors[2] ?? baseThemePal[2],
+      '#ffffff',
+    ];
+
+    const isDailyQuiet = activeTheme === 'daily_breeze' && parsedElems.length === 0 && intensity <= 1;
+    const speedScale =
+      activeTheme === 'cyber_neon'
+        ? 1.18
+        : activeTheme === 'hiphop_street'
+          ? 1.14
+          : activeTheme === 'cozy_blossom' || activeTheme === 'daily_breeze'
+            ? 0.72
+            : activeTheme === 'elegant_regal' || activeTheme === 'vintage_retro'
+              ? 0.8
+              : 1.0;
+
+    // Wide-Sweeping 3D Helical & Figure-8 Pixel Ribbons / Spirit Dragons!
+    const ribbonCount = isDailyQuiet
+      ? 1
+      : activeTheme === 'cyber_neon' && neonWrapStrength >= 2
+        ? Math.min(3, Math.max(1, intensity))
+        : Math.min(5, Math.max(2, intensity + 1));
     const ribbons: OrbitRibbon[] = Array.from({ length: ribbonCount }, (_, idx) => ({
       element: elems[idx % elems.length]!,
-      radiusX: width * (0.31 + (idx % 3) * 0.065),
-      radiusY: height * (0.14 + (idx % 3) * 0.055),
-      centerY: height * (0.28 + (idx % 4) * 0.14),
-      speed: (idx % 2 === 0 ? 1 : -1) * (1.85 + idx * 0.32),
-      vertFreq: 1.35 + idx * 0.38,
-      figure8: idx % 2 === 1,
-      phase: (idx * Math.PI * 2) / ribbonCount,
+      radiusX: width * (0.3 + (idx % 3) * 0.06),
+      radiusY: height * (0.13 + (idx % 3) * 0.05),
+      centerY: height * (0.3 + (idx % 4) * 0.13),
+      speed: (idx % 2 === 0 ? 1 : -1) * (1.75 + idx * 0.3) * speedScale,
+      vertFreq: (1.3 + idx * 0.35) * speedScale,
+      figure8: idx % 2 === 1 || activeTheme === 'y2k_idol',
+      phase: (idx * Math.PI * 2) / Math.max(1, ribbonCount),
       tilt: (idx % 2 === 0 ? 1 : -1) * 0.22,
-      isSpiritDragon: idx === 0 || elems[idx % elems.length] === 'creature',
+      isSpiritDragon:
+        !isDailyQuiet &&
+        (elems[idx % elems.length] === 'creature' ||
+          (idx === 0 && (activeTheme === 'avant_prism' || activeTheme === 'freestyle_mix'))),
       trail: [],
     }));
 
-    // Lush Galaxy of 45 to 95 Orbiting Pixel Micro-Sprites!
+    // Outfit-Styled Orbiting Pixel Micro-Sprites!
     const hasSand = elems.includes('sand');
-    const moteCount =
-      intensity >= 3 ? (hasSand ? 96 : 72) : intensity === 2 ? (hasSand ? 68 : 48) : 28;
+    const moteCount = isDailyQuiet
+      ? 12
+      : intensity >= 3
+        ? hasSand
+          ? 88
+          : 66
+        : intensity === 2
+          ? hasSand
+            ? 56
+            : 42
+          : 24;
 
     const motes: OrbitMote[] = Array.from({ length: moteCount }, (_, idx) => {
       const el = elems[idx % elems.length]!;
-      const band = idx / moteCount;
+      const band = idx / Math.max(1, moteCount);
       return {
         element: el,
         radiusX: width * (0.24 + (idx % 6) * 0.042),
         radiusY: height * (0.06 + (idx % 4) * 0.032),
-        baseY: height * (0.1 + band * 0.8),
-        bobAmp: 5 + (idx % 4) * 3.8,
-        bobFreq: 1.6 + (idx % 5) * 0.42,
-        speed: (idx % 2 === 0 ? 1 : -1) * (1.25 + (idx % 6) * 0.26),
+        baseY: height * (0.12 + band * 0.76),
+        bobAmp: 4.5 + (idx % 4) * 3.5,
+        bobFreq: (1.5 + (idx % 5) * 0.38) * speedScale,
+        speed: (idx % 2 === 0 ? 1 : -1) * (1.2 + (idx % 6) * 0.24) * speedScale,
         angle: (idx * 2.39996) % (Math.PI * 2),
         phase: idx * 0.73,
         colorIdx: idx % 4,
@@ -452,6 +790,20 @@ export const PixelDualPlaneSwarm = (params: {
       const t = (now - startTs) / 1000;
       const cx = width * 0.5;
 
+      // 0. 3D Body-Enveloping Flowing Neon Plasma Currents (replaces flat single ellipse!)
+      if (neonWrapStrength > 0) {
+        const neonPal: [string, string, string, string] =
+          activeTheme === 'cyber_neon' || elems.includes('neon')
+            ? OUTFIT_THEME_PALETTES.cyber_neon
+            : resolvedThemePalette;
+        drawBodyEnvelopingNeonStreams(bCtx, fCtx, t, width, height, neonPal, neonWrapStrength);
+      }
+
+      // Optional Hiphop Street-Bass Equalizer Pulse Bars Around Sneakers
+      if (activeTheme === 'hiphop_street' && intensity > 0) {
+        drawStreetBassEqualizer(bCtx, cx, width, height, t, resolvedThemePalette);
+      }
+
       // 1. Update & Render Wide 3D Helical & Figure-8 Ribbons + Spirit Dragon Heads
       if (intensity > 0) {
         for (const r of ribbons) {
@@ -466,36 +818,34 @@ export const PixelDualPlaneSwarm = (params: {
             Math.cos(theta) * r.radiusX * r.tilt;
 
           r.trail.unshift({ x, y, z });
-          if (r.trail.length > 22) r.trail.pop();
+          if (r.trail.length > (isDailyQuiet ? 12 : 20)) r.trail.pop();
 
-          const pal = ELEMENT_PALETTES[r.element];
+          const pal = activeTheme ? resolvedThemePalette : ELEMENT_PALETTES[r.element];
           for (let i = r.trail.length - 1; i >= 0; i -= 1) {
             const pt = r.trail[i]!;
-            // If passing directly across the character's face/chest in front, route behind (`bCtx`) so character stays crisp!
             const inFrontCore =
               pt.z >= 0 &&
-              Math.abs(pt.x - cx) < width * 0.14 &&
-              pt.y > height * 0.12 &&
-              pt.y < height * 0.62;
+              (isOverFaceFrontZone(pt.x, pt.y, width, height) ||
+                (Math.abs(pt.x - cx) < width * 0.14 && pt.y > height * 0.12 && pt.y < height * 0.62));
             const targetCtx = pt.z < 0 || inFrontCore ? bCtx : fCtx;
             const ageFrac = 1 - i / r.trail.length;
             const ix = px(pt.x);
             const iy = px(pt.y);
 
-            targetCtx.globalAlpha = (pt.z < 0 ? 0.68 : 0.98) * ageFrac;
+            targetCtx.globalAlpha = (pt.z < 0 ? 0.65 : 0.94) * ageFrac;
             if (i === 0) {
               if (r.isSpiritDragon) {
                 drawPixelSpiritHead(targetCtx, pt.x, pt.y, pal[0], pal[3]);
               } else {
-                drawPixelStar(targetCtx, pt.x, pt.y, pal[0], '#ffffff', t * 14, true);
+                drawPixelStar(targetCtx, pt.x, pt.y, pal[0], '#ffffff', t * 14, !isDailyQuiet);
               }
             } else {
-              const size = i < 5 ? 3 : i < 12 ? 2 : 1;
-              if (size >= 2) {
+              const size = i < 4 ? 2 : 1;
+              if (size >= 2 && !isDailyQuiet) {
                 targetCtx.fillStyle = '#18181b';
                 targetCtx.fillRect(ix - 1, iy - 1, size + 2, size + 2);
               }
-              targetCtx.fillStyle = i < 4 ? pal[3] : i < 11 ? pal[0] : pal[1];
+              targetCtx.fillStyle = i < 4 ? pal[3] : i < 10 ? pal[0] : pal[1];
               targetCtx.fillRect(ix, iy, size, size);
             }
           }
@@ -505,7 +855,7 @@ export const PixelDualPlaneSwarm = (params: {
       bCtx.globalAlpha = 1;
       fCtx.globalAlpha = 1;
 
-      // 2. Update & Render Orbiting Elemental Sprites (Butterflies, Leaves, Bubbles, Coins, Crystals, Stars!)
+      // 2. Update & Render Outfit-Styled & Elemental Sprites
       const electricNodes: Array<{ x: number; y: number; z: number }> = [];
 
       if (intensity > 0) {
@@ -513,114 +863,225 @@ export const PixelDualPlaneSwarm = (params: {
           const m = motes[idx]!;
           const theta = m.angle + t * m.speed;
           const z = Math.sin(theta);
-          const x = cx + Math.cos(theta) * m.radiusX + Math.sin(t * 2.9 + m.phase) * 4.2;
+          const x = cx + Math.cos(theta) * m.radiusX + Math.sin(t * 2.7 + m.phase) * 3.8;
           let y =
             m.baseY +
             Math.sin(t * m.bobFreq + m.phase) * m.bobAmp +
             Math.sin(theta * 2) * m.radiusY * 0.5;
 
-          if (m.element === 'sand' || m.element === 'water') {
-            const cycleY = ((m.baseY - t * 30 + height * 2) % (height * 0.84)) + height * 0.08;
-            y = cycleY;
+          if (
+            m.element === 'sand' ||
+            m.element === 'water' ||
+            activeTheme === 'hiphop_street' ||
+            activeTheme === 'elegant_regal'
+          ) {
+            const riseRate = activeTheme === 'hiphop_street' ? 34 : 22;
+            y = ((m.baseY - t * riseRate + height * 2) % (height * 0.8)) + height * 0.1;
+          } else if (activeTheme === 'cozy_blossom') {
+            // Gentle floating blossom petals drifting softly
+            y = ((m.baseY + t * 16 + height * 2) % (height * 0.78)) + height * 0.1;
           }
 
           const inFrontCore =
             z >= 0 &&
-            Math.abs(x - cx) < width * 0.14 &&
-            y > height * 0.12 &&
-            y < height * 0.65;
+            (isOverFaceFrontZone(x, y, width, height) ||
+              (Math.abs(x - cx) < width * 0.14 && y > height * 0.12 && y < height * 0.65));
           const targetCtx = z < 0 || inFrontCore ? bCtx : fCtx;
           m.trail.unshift({ x, y, z });
-          if (m.trail.length > 7) m.trail.pop();
+          if (m.trail.length > 6) m.trail.pop();
 
-          const pal = ELEMENT_PALETTES[m.element];
+          const pal =
+            parsedElems.length > 0
+              ? ELEMENT_PALETTES[m.element]
+              : resolvedThemePalette;
           const mainCol = pal[m.colorIdx % 3]!;
           const hiCol = pal[3];
 
           for (let ti = m.trail.length - 1; ti >= 1; ti -= 1) {
             const tp = m.trail[ti]!;
-            const tCtx = tp.z < 0 ? bCtx : fCtx;
-            tCtx.globalAlpha = (1 - ti / m.trail.length) * 0.5;
+            const trailOverFace =
+              tp.z >= 0 &&
+              (isOverFaceFrontZone(tp.x, tp.y, width, height) ||
+                (Math.abs(tp.x - cx) < width * 0.14 && tp.y > height * 0.12 && tp.y < height * 0.65));
+            const tCtx = tp.z < 0 || trailOverFace ? bCtx : fCtx;
+            tCtx.globalAlpha = (1 - ti / m.trail.length) * 0.45;
             tCtx.fillStyle = mainCol;
             tCtx.fillRect(px(tp.x), px(tp.y), 1, 1);
           }
 
-          targetCtx.globalAlpha = z < 0 ? 0.75 : 1;
+          targetCtx.globalAlpha = z < 0 ? 0.75 : isDailyQuiet ? 0.85 : 1;
 
-          switch (m.element) {
-            case 'creature':
-              if (idx % 2 === 0) {
-                drawPixelButterfly(targetCtx, x, y, pal[0], pal[2], t, m.phase);
-              } else {
-                drawPixelStar(targetCtx, x, y, pal[1], pal[3], t * 9 + m.phase);
-              }
-              break;
-            case 'leaf':
-              drawPixelSakuraOrLeaf(
-                targetCtx,
-                x,
-                y,
-                idx % 2 === 0 ? pal[2] : pal[0],
-                pal[3],
-                t,
-                m.phase
-              );
-              break;
-            case 'water':
-              if (idx % 2 === 0) {
-                drawPixelBubble(targetCtx, x, y, pal[1]);
-              } else {
-                drawPixelStar(targetCtx, x, y, pal[0], '#ffffff', t * 10 + m.phase);
-              }
-              break;
-            case 'electric':
-              electricNodes.push({ x, y, z });
-              drawPixelStar(targetCtx, x, y, pal[0], '#ffffff', t * 15 + m.phase, idx % 4 === 0);
-              break;
-            case 'earth':
-              if (idx % 3 === 0) {
-                drawPixelCrystal(targetCtx, x, y, pal[0], pal[1]);
-              } else {
-                drawPixelStar(targetCtx, x, y, pal[1], pal[3], t * 8 + m.phase);
-              }
-              break;
-            case 'sand':
-              if (idx % 7 === 0) {
-                drawPixelCoin(targetCtx, x, y, t, m.phase);
-              } else {
-                targetCtx.fillStyle = mainCol;
-                targetCtx.fillRect(px(x), px(y), idx % 2 === 0 ? 2 : 1, 2);
+          if (activeTheme && parsedElems.length === 0) {
+            // Distinct visual motifs tailored to the player's outfit styling combination!
+            switch (activeTheme) {
+              case 'cyber_neon':
+                if (idx % 3 === 0) {
+                  electricNodes.push({ x, y, z });
+                  drawPixelCyberGlyph(targetCtx, x, y, pal[0], '#ffffff', t, m.phase);
+                } else if (idx % 5 === 0) {
+                  drawPixelButterfly(targetCtx, x, y, pal[1], pal[0], t, m.phase);
+                } else {
+                  drawPixelStar(targetCtx, x, y, mainCol, '#ffffff', t * 13 + m.phase);
+                }
+                break;
+              case 'cozy_blossom':
+                if (idx % 3 !== 0) {
+                  drawPixelSakuraOrLeaf(
+                    targetCtx,
+                    x,
+                    y,
+                    idx % 2 === 0 ? '#f472b6' : '#4ade80',
+                    '#fffbeb',
+                    t,
+                    m.phase
+                  );
+                } else {
+                  drawPixelStar(targetCtx, x, y, '#fde047', '#ffffff', t * 7 + m.phase);
+                }
+                break;
+              case 'elegant_regal':
+                if (idx % 3 === 0) {
+                  drawPixelCrystal(targetCtx, x, y, '#bae6fd', '#ffffff');
+                } else if (idx % 4 === 0) {
+                  drawPixelBubble(targetCtx, x, y, '#fde68a');
+                } else {
+                  drawPixelStar(targetCtx, x, y, '#fde047', '#ffffff', t * 9 + m.phase, idx % 2 === 0);
+                }
+                break;
+              case 'hiphop_street':
                 if (idx % 4 === 0) {
-                  targetCtx.fillStyle = hiCol;
+                  drawPixelCoin(targetCtx, x, y, t, m.phase);
+                } else if (idx % 3 === 0) {
+                  drawPixelStar(targetCtx, x, y, mainCol, '#ffffff', t * 14 + m.phase, true);
+                } else {
+                  targetCtx.fillStyle = mainCol;
+                  targetCtx.fillRect(px(x), px(y), 2, 2);
+                  targetCtx.fillStyle = '#ffffff';
                   targetCtx.fillRect(px(x), px(y) - 1, 1, 1);
                 }
-              }
-              break;
-            case 'neon':
-              if (idx % 4 === 0) {
-                drawPixelButterfly(targetCtx, x, y, pal[0], pal[1], t, m.phase);
-              } else {
-                drawPixelStar(targetCtx, x, y, mainCol, pal[1], t * 11 + m.phase, idx % 5 === 0);
-              }
-              break;
-            case 'light':
-              if (idx % 5 === 0) {
-                drawPixelCoin(targetCtx, x, y, t, m.phase);
-              } else {
-                drawPixelStar(targetCtx, x, y, pal[0], '#ffffff', t * 10 + m.phase, idx % 3 === 0);
-              }
-              break;
+                break;
+              case 'y2k_idol':
+                if (idx % 3 === 0) {
+                  drawPixelHeart(targetCtx, x, y, '#f472b6', '#ffffff');
+                } else if (idx % 3 === 1) {
+                  drawPixelBubble(targetCtx, x, y, '#67e8f9');
+                } else {
+                  drawPixelStar(targetCtx, x, y, '#fef08a', '#ffffff', t * 11 + m.phase);
+                }
+                break;
+              case 'vintage_retro':
+                if (idx % 3 === 0) {
+                  drawPixelMusicNote(targetCtx, x, y, '#f59e0b', '#fffbeb');
+                } else {
+                  drawPixelStar(targetCtx, x, y, '#fde68a', '#ffffff', t * 8 + m.phase);
+                }
+                break;
+              case 'avant_prism':
+                if (idx % 3 === 0) {
+                  drawPixelCrystal(targetCtx, x, y, mainCol, '#ffffff');
+                } else if (idx % 4 === 0) {
+                  drawPixelButterfly(targetCtx, x, y, pal[0], pal[1], t, m.phase);
+                } else {
+                  drawPixelStar(targetCtx, x, y, mainCol, '#ffffff', t * 12 + m.phase, idx % 2 === 0);
+                }
+                break;
+              case 'freestyle_mix':
+                if (idx % 4 === 0) {
+                  drawPixelHeart(targetCtx, x, y, pal[0], '#ffffff');
+                } else if (idx % 4 === 1) {
+                  drawPixelMusicNote(targetCtx, x, y, pal[1], '#ffffff');
+                } else if (idx % 4 === 2) {
+                  drawPixelCrystal(targetCtx, x, y, pal[2], '#ffffff');
+                } else {
+                  drawPixelStar(targetCtx, x, y, mainCol, '#ffffff', t * 12 + m.phase, true);
+                }
+                break;
+              case 'daily_breeze':
+                drawPixelStar(targetCtx, x, y, mainCol, '#ffffff', t * 6 + m.phase, false);
+                break;
+            }
+          } else {
+            switch (m.element) {
+              case 'creature':
+                if (idx % 2 === 0) {
+                  drawPixelButterfly(targetCtx, x, y, pal[0], pal[2], t, m.phase);
+                } else {
+                  drawPixelStar(targetCtx, x, y, pal[1], pal[3], t * 9 + m.phase);
+                }
+                break;
+              case 'leaf':
+                drawPixelSakuraOrLeaf(
+                  targetCtx,
+                  x,
+                  y,
+                  idx % 2 === 0 ? pal[2] : pal[0],
+                  pal[3],
+                  t,
+                  m.phase
+                );
+                break;
+              case 'water':
+                if (idx % 2 === 0) {
+                  drawPixelBubble(targetCtx, x, y, pal[1]);
+                } else {
+                  drawPixelStar(targetCtx, x, y, pal[0], '#ffffff', t * 10 + m.phase);
+                }
+                break;
+              case 'electric':
+                electricNodes.push({ x, y, z });
+                drawPixelStar(targetCtx, x, y, pal[0], '#ffffff', t * 15 + m.phase, idx % 4 === 0);
+                break;
+              case 'earth':
+                if (idx % 3 === 0) {
+                  drawPixelCrystal(targetCtx, x, y, pal[0], pal[1]);
+                } else {
+                  drawPixelStar(targetCtx, x, y, pal[1], pal[3], t * 8 + m.phase);
+                }
+                break;
+              case 'sand':
+                if (idx % 7 === 0) {
+                  drawPixelCoin(targetCtx, x, y, t, m.phase);
+                } else {
+                  targetCtx.fillStyle = mainCol;
+                  targetCtx.fillRect(px(x), px(y), idx % 2 === 0 ? 2 : 1, 2);
+                  if (idx % 4 === 0) {
+                    targetCtx.fillStyle = hiCol;
+                    targetCtx.fillRect(px(x), px(y) - 1, 1, 1);
+                  }
+                }
+                break;
+              case 'neon':
+                if (idx % 4 === 0) {
+                  drawPixelButterfly(targetCtx, x, y, pal[0], pal[1], t, m.phase);
+                } else {
+                  drawPixelCyberGlyph(targetCtx, x, y, mainCol, '#ffffff', t, m.phase);
+                }
+                break;
+              case 'light':
+                if (idx % 5 === 0) {
+                  drawPixelCoin(targetCtx, x, y, t, m.phase);
+                } else {
+                  drawPixelStar(targetCtx, x, y, pal[0], '#ffffff', t * 10 + m.phase, idx % 3 === 0);
+                }
+                break;
+            }
           }
         }
       }
 
-      if (electricNodes.length >= 2 && Math.floor(t * 22) % 2 === 0) {
-        const boltCount = Math.min(4, Math.floor(electricNodes.length / 2));
+      if (electricNodes.length >= 2 && Math.floor(t * 20) % 2 === 0) {
+        const boltCount = Math.min(3, Math.floor(electricNodes.length / 2));
         for (let b = 0; b < boltCount; b += 1) {
           const n1 = electricNodes[(b * 3 + Math.floor(t * 13)) % electricNodes.length]!;
           const n2 = electricNodes[(b * 3 + 1 + Math.floor(t * 13)) % electricNodes.length]!;
-          const targetCtx = n1.z < 0 && n2.z < 0 ? bCtx : fCtx;
-          targetCtx.globalAlpha = 0.95;
+          const midX = (n1.x + n2.x) * 0.5;
+          const midY = (n1.y + n2.y) * 0.5;
+          const crossesFace =
+            isOverFaceFrontZone(n1.x, n1.y, width, height) ||
+            isOverFaceFrontZone(n2.x, n2.y, width, height) ||
+            isOverFaceFrontZone(midX, midY, width, height);
+          const targetCtx = (n1.z < 0 && n2.z < 0) || crossesFace ? bCtx : fCtx;
+          targetCtx.globalAlpha = 0.88;
           drawBresenhamPixelBolt(targetCtx, n1.x, n1.y, n2.x, n2.y, '#00e5ff');
         }
       }
@@ -634,7 +1095,6 @@ export const PixelDualPlaneSwarm = (params: {
         sp.trail.unshift({ x: sp.x, y: sp.y });
         if (sp.trail.length > 9) sp.trail.pop();
 
-        // Tangential orbital swirl force + gentle inward pull so sparks spiral instead of flying stiffly!
         const dx = sp.x - cx;
         const dy = sp.y - height * 0.45;
         const pullX = sp.life > 12 ? -dx * 0.015 - dy * 0.025 : 0;
@@ -648,17 +1108,18 @@ export const PixelDualPlaneSwarm = (params: {
 
         const inFrontCore =
           sp.z >= 0 &&
-          Math.abs(sp.x - cx) < width * 0.14 &&
-          sp.y > height * 0.12 &&
-          sp.y < height * 0.65;
+          (isOverFaceFrontZone(sp.x, sp.y, width, height) ||
+            (Math.abs(sp.x - cx) < width * 0.14 && sp.y > height * 0.12 && sp.y < height * 0.65));
         const targetCtx = sp.z < 0 || inFrontCore ? bCtx : fCtx;
         const lifeLeft = 1 - sp.life / sp.maxLife;
 
         for (let ti = sp.trail.length - 1; ti >= 1; ti -= 1) {
           const tp = sp.trail[ti]!;
-          targetCtx.globalAlpha = lifeLeft * (1 - ti / sp.trail.length) * 0.65;
-          targetCtx.fillStyle = ti < 3 ? '#ffffff' : sp.color;
-          targetCtx.fillRect(px(tp.x), px(tp.y), ti < 3 ? 2 : 1, ti < 3 ? 2 : 1);
+          const trailCtx =
+            sp.z < 0 || isOverFaceFrontZone(tp.x, tp.y, width, height) ? bCtx : targetCtx;
+          trailCtx.globalAlpha = lifeLeft * (1 - ti / sp.trail.length) * 0.65;
+          trailCtx.fillStyle = ti < 3 ? '#ffffff' : sp.color;
+          trailCtx.fillRect(px(tp.x), px(tp.y), ti < 3 ? 2 : 1, ti < 3 ? 2 : 1);
         }
 
         targetCtx.globalAlpha = Math.min(1, lifeLeft * 1.4);
@@ -683,7 +1144,7 @@ export const PixelDualPlaneSwarm = (params: {
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [elemsKey, intensity, backCanvasRef, frontCanvasRef, width, height]);
+  }, [elemsKey, intensity, neonWrapStrength, backCanvasRef, frontCanvasRef, width, height]);
 
   return null;
 };

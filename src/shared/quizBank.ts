@@ -3,6 +3,7 @@ import type {
   OpenVibeQuestion,
   QuizDifficulty,
   QuizQuestion,
+  QuizRegion,
   QuizTopic,
   StyleTag,
   TrueFalseQuestion,
@@ -11,13 +12,23 @@ import {
   VAULT_FACT_PER_BUCKET,
   VAULT_OV_PER_TOPIC,
   VAULT_TF_PER_TOPIC,
-  getTotalQuestionVariationCount,
+  getTotalQuestionVariationCount as getBaseVaultVariationCount,
   getVaultFactQuestion,
   getVaultOpenVibeQuestion,
   getVaultTrueFalseQuestion,
 } from './quizVault5000.ts';
+import {
+  buildRegionalFactQuestion,
+  buildRegionalOpenVibeQuestion,
+  buildRegionalTrueFalseQuestion,
+  getRegionalFactCountForBucket,
+  getRegionalOpenVibeCountForTopic,
+  getRegionalTfCountForTopic,
+  getTotalRegionalQuestionCount,
+} from './regionalQuizVault.ts';
 
-export { getTotalQuestionVariationCount };
+export const getTotalQuestionVariationCount = (): number =>
+  getBaseVaultVariationCount() + getTotalRegionalQuestionCount();
 
 const gcd = (a: number, b: number): number => {
   let x = Math.abs(a);
@@ -112,10 +123,10 @@ export const DIFFICULTY_META: Record<
   QuizDifficulty,
   { label: string; timerSec: number; auraWin: number; auraLose: number; coinsWin: number }
 > = {
-  easy: { label: 'Easy', timerSec: 14, auraWin: 8, auraLose: 0, coinsWin: 7 },
-  medium: { label: 'Medium', timerSec: 11, auraWin: 15, auraLose: 0, coinsWin: 12 },
-  hard: { label: 'Hard', timerSec: 9, auraWin: 28, auraLose: 0, coinsWin: 22 },
-  super_hard: { label: 'Super Hard', timerSec: 8, auraWin: 42, auraLose: 0, coinsWin: 32 },
+  easy: { label: 'Easy', timerSec: 30, auraWin: 8, auraLose: 0, coinsWin: 7 },
+  medium: { label: 'Medium', timerSec: 30, auraWin: 15, auraLose: 0, coinsWin: 12 },
+  hard: { label: 'Hard', timerSec: 30, auraWin: 28, auraLose: 0, coinsWin: 22 },
+  super_hard: { label: 'Super Hard', timerSec: 30, auraWin: 42, auraLose: 0, coinsWin: 32 },
 };
 
 /**
@@ -1178,11 +1189,24 @@ export const pickQuestion = (
   topic: QuizTopic,
   difficulty: QuizDifficulty,
   usedIds: string[],
-  seedOffset = 0
+  seedOffset = 0,
+  region?: QuizRegion
 ): QuizQuestion => {
+  const usedSet = new Set(usedIds);
+
+  if (region) {
+    const regTotal = getRegionalFactCountForBucket(region, topic);
+    const regStep = coprimeStep(regTotal);
+    const regStart = ((Math.trunc(seedOffset) % regTotal) + regTotal) % regTotal;
+    for (let k = 0; k < regTotal; k += 1) {
+      const rIdx = (regStart + k * regStep) % regTotal;
+      const candidate = buildRegionalFactQuestion(region, topic, difficulty, rIdx, 'en');
+      if (!usedSet.has(candidate.id)) return candidate;
+    }
+  }
+
   const curated = QUIZ_BANK.filter((q) => q.topic === topic && q.difficulty === difficulty);
   const total = curated.length + VAULT_FACT_PER_BUCKET;
-  const usedSet = new Set(usedIds);
   const step = coprimeStep(total);
   const start = ((Math.trunc(seedOffset) % total) + total) % total;
 
@@ -1198,6 +1222,9 @@ export const pickQuestion = (
         return getVaultFactQuestion(topic, difficulty, vIdx).en;
       }
     }
+  }
+  if (region) {
+    return buildRegionalFactQuestion(region, topic, difficulty, Math.abs(Math.trunc(seedOffset)), 'en');
   }
   return getVaultFactQuestion(topic, difficulty, start % VAULT_FACT_PER_BUCKET).en;
 };
@@ -1705,11 +1732,24 @@ export const TRUE_FALSE_BANK: TrueFalseQuestion[] = [
 export const pickOpenVibeQuestion = (
   topic: QuizTopic,
   usedIds: string[],
-  seedOffset = 0
+  seedOffset = 0,
+  region?: QuizRegion
 ): OpenVibeQuestion => {
+  const usedSet = new Set(usedIds);
+
+  if (region) {
+    const regTotal = getRegionalOpenVibeCountForTopic();
+    const regStep = coprimeStep(regTotal);
+    const regStart = ((Math.trunc(seedOffset) % regTotal) + regTotal) % regTotal;
+    for (let k = 0; k < regTotal; k += 1) {
+      const rIdx = (regStart + k * regStep) % regTotal;
+      const candidate = buildRegionalOpenVibeQuestion(region, topic, rIdx, 'en');
+      if (!usedSet.has(candidate.id)) return candidate;
+    }
+  }
+
   const curated = OPEN_VIBE_BANK.filter((q) => q.topic === topic);
   const total = curated.length + VAULT_OV_PER_TOPIC;
-  const usedSet = new Set(usedIds);
   const step = coprimeStep(total);
   const start = ((Math.trunc(seedOffset) % total) + total) % total;
 
@@ -1726,17 +1766,33 @@ export const pickOpenVibeQuestion = (
       }
     }
   }
+  if (region) {
+    return buildRegionalOpenVibeQuestion(region, topic, Math.abs(Math.trunc(seedOffset)), 'en');
+  }
   return getVaultOpenVibeQuestion(topic, start % VAULT_OV_PER_TOPIC).en;
 };
 
 export const pickTrueFalseQuestion = (
   topic: QuizTopic,
   usedIds: string[],
-  seedOffset = 0
+  seedOffset = 0,
+  region?: QuizRegion
 ): TrueFalseQuestion => {
+  const usedSet = new Set(usedIds);
+
+  if (region) {
+    const regTotal = getRegionalTfCountForTopic(region, topic);
+    const regStep = coprimeStep(regTotal);
+    const regStart = ((Math.trunc(seedOffset) % regTotal) + regTotal) % regTotal;
+    for (let k = 0; k < regTotal; k += 1) {
+      const rIdx = (regStart + k * regStep) % regTotal;
+      const candidate = buildRegionalTrueFalseQuestion(region, topic, rIdx, 'en');
+      if (!usedSet.has(candidate.id)) return candidate;
+    }
+  }
+
   const curated = TRUE_FALSE_BANK.filter((q) => q.topic === topic);
   const total = curated.length + VAULT_TF_PER_TOPIC;
-  const usedSet = new Set(usedIds);
   const step = coprimeStep(total);
   const start = ((Math.trunc(seedOffset) % total) + total) % total;
 
@@ -1752,6 +1808,9 @@ export const pickTrueFalseQuestion = (
         return getVaultTrueFalseQuestion(topic, vIdx).en;
       }
     }
+  }
+  if (region) {
+    return buildRegionalTrueFalseQuestion(region, topic, Math.abs(Math.trunc(seedOffset)), 'en');
   }
   return getVaultTrueFalseQuestion(topic, start % VAULT_TF_PER_TOPIC).en;
 };

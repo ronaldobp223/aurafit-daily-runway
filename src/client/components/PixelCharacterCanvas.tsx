@@ -33,6 +33,7 @@ type PixelCharacterCanvasProps = {
   gender: CharacterGender;
   mode: PixelMotionMode;
   viewAngle?: CharacterViewAngle | undefined;
+  walkSpeed?: number | undefined;
   empowerBurst?: boolean | undefined;
   slotLevels?: Partial<OutfitUpgradeLevels> | undefined;
   className?: string | undefined;
@@ -41,11 +42,34 @@ type PixelCharacterCanvasProps = {
 const GW = 160;
 const GH = 200;
 
-const REAR_SUPPORTED_ACCESSORIES = new Set([
+const LEFT_HAND_BAG_IDS = new Set([
   'acc_daily_tote',
-  'acc_y2k_wings',
   'acc_elegant_clutch',
+  'acc_vn_plastic_stool',
+  'acc_zh_sugar_hulu',
+  'acc_us_foam_finger',
+  'acc_es_taco_maraca',
+  'acc_de_giant_pretzel',
+  'acc_fr_baguette_tote',
+  'acc_br_golden_coconut',
+  'acc_in_masala_chai',
+]);
+
+const REAR_SUPPORTED_ACCESSORIES = new Set([
+  ...LEFT_HAND_BAG_IDS,
+  'acc_y2k_wings',
   'acc_meme_boba_banana',
+]);
+
+const PLUSH_3D_SHOE_IDS = new Set([
+  'shoes_odd_chickens',
+  'shoes_zh_cloud_slippers',
+  'shoes_es_pointy_boots',
+]);
+
+const COVERED_EYES_HEAD_IDS = new Set([
+  'head_meme_nonla',
+  'head_vn_ninja_lead',
 ]);
 
 const SHORT_SLEEVE_TOP_IDS = new Set([
@@ -439,6 +463,7 @@ export const PixelCharacterCanvas = ({
   gender,
   mode,
   viewAngle,
+  walkSpeed = 1,
   empowerBurst = false,
   className = 'w-full h-full object-contain pixelated',
 }: PixelCharacterCanvasProps) => {
@@ -541,8 +566,8 @@ export const PixelCharacterCanvas = ({
       const blinkClosed = tick % 19 === 14;
       const isBackAccessory = accessory?.id === 'acc_y2k_wings';
       const isBoba = accessory?.id === 'acc_meme_boba_banana';
-      const isLeftBag =
-        accessory?.id === 'acc_daily_tote' || accessory?.id === 'acc_elegant_clutch';
+      const isLeftBag = Boolean(accessory && LEFT_HAND_BAG_IDS.has(accessory.id));
+      const isPlushChickenShoe = Boolean(shoes && PLUSH_3D_SHOE_IDS.has(shoes.id));
       const eyewear = isEyewearAccessory(accessory);
       const propFront = head?.id === 'head_odd_propeller' ? img('/assets/vfx/propeller_spin_front.png') : null;
       const propQtr = head?.id === 'head_odd_propeller' ? img('/assets/vfx/propeller_spin_qtr.png') : null;
@@ -639,8 +664,16 @@ export const PixelCharacterCanvas = ({
             drawGridSlice(ctx, qtrBase, qtrBase.naturalWidth, qtrBase.naturalHeight, 0, headTopClip, GW, 120 - headTopClip, 0, chestDy, flip);
           }
         }
-        if (qtrShoes) drawFullGrid(ctx, qtrShoes, 0, hopOffset, flip);
-        if (qtrBot) drawFullGrid(ctx, qtrBot, 0, hopOffset, flip);
+        if (isPlushChickenShoe) {
+          // 3D Plush Chicken-Head Slippers: tuck pant cuffs neatly into ankle collar (y <= 170) BEHIND the 3D chicken head!
+          if (qtrBot) {
+            drawGridSlice(ctx, qtrBot, qtrBot.naturalWidth, qtrBot.naturalHeight, 0, 0, GW, 170, 0, hopOffset, flip);
+          }
+          if (qtrShoes) drawFullGrid(ctx, qtrShoes, 0, hopOffset, flip);
+        } else {
+          if (qtrShoes) drawFullGrid(ctx, qtrShoes, 0, hopOffset, flip);
+          if (qtrBot) drawFullGrid(ctx, qtrBot, 0, hopOffset, flip);
+        }
         if (qtrTop) {
           if (isBoba) {
             drawFullGridClippedArm(ctx, qtrTop, 0, chestDy, 103, GW, 92, 142, flip);
@@ -649,7 +682,7 @@ export const PixelCharacterCanvas = ({
           }
         }
 
-        if (blinkClosed && !eyewear && head?.id !== 'head_meme_nonla') {
+        if (blinkClosed && !eyewear && (!head || !COVERED_EYES_HEAD_IDS.has(head.id))) {
           ctx.fillStyle = '#e5a985';
           const ex = flip ? 58 : 74;
           ctx.fillRect(ex, 35 + headDy, 26, 4);
@@ -664,7 +697,7 @@ export const PixelCharacterCanvas = ({
               ? getSleevedBobaQtrCanvas(qtrAccUrl, qtrAcc, top)
               : qtrAcc;
           drawFullGrid(ctx, accSrc, 0, eyewear ? headDy : chestDy, flip);
-          if (isLeftBag && qtrBase) {
+          if (isLeftBag && accessory?.id !== 'acc_us_foam_finger' && qtrBase) {
             // Wrap palm/knuckles cleanly around the top handle of Tote Bag / Star Clutch!
             drawGridSlice(ctx, qtrBase, qtrBase.naturalWidth, qtrBase.naturalHeight, 37, 123, 13, 10, 0, chestDy, flip);
           }
@@ -702,11 +735,20 @@ export const PixelCharacterCanvas = ({
           drawGridSlice(ctx, frontBase, frontBase.naturalWidth, frontBase.naturalHeight, 0, headTopClip, GW, 120 - headTopClip, 0, chestDy);
         }
       }
-      if (fShoes) drawFullGrid(ctx, fShoes, 0, hopOffset);
-      if (useEditorial && catBot && getStripFrameCount(catBot) >= 3) {
-        drawStripPose(ctx, catBot, 2, 0, hopOffset);
-      } else if (fBot) {
-        drawFullGrid(ctx, fBot, useEditorial ? 1 : 0, hopOffset);
+      if (isPlushChickenShoe) {
+        if (useEditorial && catBot && getStripFrameCount(catBot) >= 3) {
+          drawStripPoseSlice(ctx, catBot, 2, 0, 0, GW, 170, 0, hopOffset);
+        } else if (fBot) {
+          drawGridSlice(ctx, fBot, fBot.naturalWidth, fBot.naturalHeight, 0, 0, GW, 170, useEditorial ? 1 : 0, hopOffset);
+        }
+        if (fShoes) drawFullGrid(ctx, fShoes, 0, hopOffset);
+      } else {
+        if (fShoes) drawFullGrid(ctx, fShoes, 0, hopOffset);
+        if (useEditorial && catBot && getStripFrameCount(catBot) >= 3) {
+          drawStripPose(ctx, catBot, 2, 0, hopOffset);
+        } else if (fBot) {
+          drawFullGrid(ctx, fBot, useEditorial ? 1 : 0, hopOffset);
+        }
       }
       if (useEditorial && catTop && getStripFrameCount(catTop) >= 3) {
         drawStripPose(ctx, catTop, 2, 0, chestDy);
@@ -717,7 +759,7 @@ export const PixelCharacterCanvas = ({
           drawFullGrid(ctx, fTop, 0, chestDy);
         }
       }
-      if (blinkClosed && !eyewear && head?.id !== 'head_meme_nonla') {
+      if (blinkClosed && !eyewear && (!head || !COVERED_EYES_HEAD_IDS.has(head.id))) {
         ctx.fillStyle = '#e5a985';
         ctx.fillRect(62, 36 + headDy, 36, 4);
       }
@@ -726,7 +768,7 @@ export const PixelCharacterCanvas = ({
       }
       if (!isBackAccessory && fAcc) {
         drawFullGrid(ctx, fAcc, useEditorial ? 1 : 0, eyewear ? headDy : chestDy);
-        if (isLeftBag && frontBase) {
+        if (isLeftBag && accessory?.id !== 'acc_us_foam_finger' && frontBase) {
           drawGridSlice(ctx, frontBase, frontBase.naturalWidth, frontBase.naturalHeight, 35, 118, 13, 12, 0, chestDy);
         }
       }
@@ -744,8 +786,8 @@ export const PixelCharacterCanvas = ({
 
       const isBackAccessory = accessory?.id === 'acc_y2k_wings';
       const isBoba = accessory?.id === 'acc_meme_boba_banana';
-      const isLeftBag =
-        accessory?.id === 'acc_daily_tote' || accessory?.id === 'acc_elegant_clutch';
+      const isLeftBag = Boolean(accessory && LEFT_HAND_BAG_IDS.has(accessory.id));
+      const isPlushChickenShoe = Boolean(shoes && PLUSH_3D_SHOE_IDS.has(shoes.id));
       const eyewear = isEyewearAccessory(accessory);
       const propQtr =
         head?.id === 'head_odd_propeller' ? img('/assets/vfx/propeller_spin_qtr.png') : null;
@@ -811,15 +853,23 @@ export const PixelCharacterCanvas = ({
         }
       }
 
-      // SHOES
-      if (strideShoes) {
-        drawStripPose(ctx, strideShoes, poseIdx, 0, footLiftDy);
-      }
-
-      // BOTTOMS
-      if (strideBot) {
-        drawStripPoseSlice(ctx, strideBot, poseIdx, 0, 123, GW, 77, 0, footLiftDy);
-        drawStripPoseSlice(ctx, strideBot, poseIdx, 0, 100, GW, 26, 0, torsoBounce);
+      // SHOES & BOTTOMS (3D Plush Chicken Slippers sit IN FRONT OF tucked pant cuffs!)
+      if (isPlushChickenShoe) {
+        if (strideBot) {
+          drawStripPoseSlice(ctx, strideBot, poseIdx, 0, 123, GW, 47, 0, footLiftDy);
+          drawStripPoseSlice(ctx, strideBot, poseIdx, 0, 100, GW, 26, 0, torsoBounce);
+        }
+        if (strideShoes) {
+          drawStripPose(ctx, strideShoes, poseIdx, 0, footLiftDy);
+        }
+      } else {
+        if (strideShoes) {
+          drawStripPose(ctx, strideShoes, poseIdx, 0, footLiftDy);
+        }
+        if (strideBot) {
+          drawStripPoseSlice(ctx, strideBot, poseIdx, 0, 123, GW, 77, 0, footLiftDy);
+          drawStripPoseSlice(ctx, strideBot, poseIdx, 0, 100, GW, 26, 0, torsoBounce);
+        }
       }
 
       // TOPS & SLEEVES (100% 0-px welded at torsoBounce to Boba / Left-Bag carrying arm!)
@@ -854,7 +904,7 @@ export const PixelCharacterCanvas = ({
           drawFullGrid(ctx, accSrc, 0, torsoBounce);
         } else if (isLeftBag) {
           drawFullGrid(ctx, qtrAcc, 0, torsoBounce);
-          if (baseIdle) {
+          if (baseIdle && accessory?.id !== 'acc_us_foam_finger') {
             drawGridSlice(ctx, baseIdle, baseIdle.naturalWidth, baseIdle.naturalHeight, 37, 123, 13, 10, 0, torsoBounce);
           }
         } else {
@@ -875,9 +925,8 @@ export const PixelCharacterCanvas = ({
 
       const isBackAccessory = accessory?.id === 'acc_y2k_wings';
       const isBoba = accessory?.id === 'acc_meme_boba_banana';
-      const isLeftBag =
-        accessory?.id === 'acc_daily_tote' || accessory?.id === 'acc_elegant_clutch';
-      const eyewear = isEyewearAccessory(accessory);
+      const isLeftBag = Boolean(accessory && LEFT_HAND_BAG_IDS.has(accessory.id));
+      const isPlushChickenShoe = Boolean(shoes && PLUSH_3D_SHOE_IDS.has(shoes.id));
       const propFront =
         head?.id === 'head_odd_propeller' ? img('/assets/vfx/propeller_spin_front.png') : null;
 
@@ -922,10 +971,18 @@ export const PixelCharacterCanvas = ({
       }
 
       if (f === 0 || f === 1) {
-        if (catShoes) drawStripPose(ctx, catShoes, 0, hipSwayDx, 0);
-        if (catBot) {
-          drawStripPoseSlice(ctx, catBot, 0, 0, 123, GW, 77, hipSwayDx, 0);
-          drawStripPoseSlice(ctx, catBot, 0, 0, 100, GW, 26, hipSwayDx, torsoBounce);
+        if (isPlushChickenShoe) {
+          if (catBot) {
+            drawStripPoseSlice(ctx, catBot, 0, 0, 123, GW, 47, hipSwayDx, 0);
+            drawStripPoseSlice(ctx, catBot, 0, 0, 100, GW, 26, hipSwayDx, torsoBounce);
+          }
+          if (catShoes) drawStripPose(ctx, catShoes, 0, hipSwayDx, 0);
+        } else {
+          if (catShoes) drawStripPose(ctx, catShoes, 0, hipSwayDx, 0);
+          if (catBot) {
+            drawStripPoseSlice(ctx, catBot, 0, 0, 123, GW, 77, hipSwayDx, 0);
+            drawStripPoseSlice(ctx, catBot, 0, 0, 100, GW, 26, hipSwayDx, torsoBounce);
+          }
         }
         if (catTop) {
           if (isBoba) {
@@ -939,10 +996,18 @@ export const PixelCharacterCanvas = ({
           }
         }
       } else if (f === 4 || f === 5) {
-        if (catShoes) drawStripPose(ctx, catShoes, 1, hipSwayDx, 0);
-        if (catBot) {
-          drawStripPoseSlice(ctx, catBot, 1, 0, 123, GW, 77, hipSwayDx, 0);
-          drawStripPoseSlice(ctx, catBot, 1, 0, 100, GW, 26, hipSwayDx, torsoBounce);
+        if (isPlushChickenShoe) {
+          if (catBot) {
+            drawStripPoseSlice(ctx, catBot, 1, 0, 123, GW, 47, hipSwayDx, 0);
+            drawStripPoseSlice(ctx, catBot, 1, 0, 100, GW, 26, hipSwayDx, torsoBounce);
+          }
+          if (catShoes) drawStripPose(ctx, catShoes, 1, hipSwayDx, 0);
+        } else {
+          if (catShoes) drawStripPose(ctx, catShoes, 1, hipSwayDx, 0);
+          if (catBot) {
+            drawStripPoseSlice(ctx, catBot, 1, 0, 123, GW, 77, hipSwayDx, 0);
+            drawStripPoseSlice(ctx, catBot, 1, 0, 100, GW, 26, hipSwayDx, torsoBounce);
+          }
         }
         if (catTop) {
           if (isBoba) {
@@ -956,8 +1021,13 @@ export const PixelCharacterCanvas = ({
           }
         }
       } else {
-        if (fShoes) drawFullGrid(ctx, fShoes, 0, footLiftDy);
-        if (fBot) drawFullGrid(ctx, fBot, 0, footLiftDy);
+        if (isPlushChickenShoe) {
+          if (fBot) drawGridSlice(ctx, fBot, fBot.naturalWidth, fBot.naturalHeight, 0, 0, GW, 170, 0, footLiftDy);
+          if (fShoes) drawFullGrid(ctx, fShoes, 0, footLiftDy);
+        } else {
+          if (fShoes) drawFullGrid(ctx, fShoes, 0, footLiftDy);
+          if (fBot) drawFullGrid(ctx, fBot, 0, footLiftDy);
+        }
         if (fTop) {
           if (isBoba) {
             drawFullGridClippedArm(ctx, fTop, shoulderCounterDx, torsoBounce, 0, 53, 114, 142, false);
@@ -972,20 +1042,111 @@ export const PixelCharacterCanvas = ({
       }
       if (!isBackAccessory && fAcc) {
         drawFullGrid(ctx, fAcc, shoulderCounterDx, torsoBounce);
-        if (isLeftBag && frontBase) {
+        if (isLeftBag && accessory?.id !== 'acc_us_foam_finger' && frontBase) {
           drawGridSlice(ctx, frontBase, frontBase.naturalWidth, frontBase.naturalHeight, 35, 118, 13, 12, shoulderCounterDx, torsoBounce);
+        }
+      }
+    };
+
+    const renderRearWalkCycle8 = (
+      angle: 135 | 180 | 225,
+      frame8: number,
+      propFrame8: number
+    ) => {
+      // Detailed 8-frame Rear / 3/4-Rear Walking Stride Away from Camera (used when ascending the Red Carpet into the Runway Hall!)
+      const f = ((frame8 % 8) + 8) % 8;
+      const flipRear = angle === 225;
+      const qtrRearShift = angle === 135 ? 1 : angle === 225 ? -1 : 0;
+      const torsoDy = [0, 1, 0, -1, 0, 1, 0, -1][f] ?? 0;
+      const hipSway = [-1, -1, 0, 0, 1, 1, 0, 0][f] ?? 0;
+      const leftLegLift = [0, -2, -4, -2, 0, 0, 0, 0][f] ?? 0;
+      const rightLegLift = [0, 0, 0, 0, 0, -2, -4, -2][f] ?? 0;
+      const leftArmSwingDy = [0, 1, 2, 1, 0, -1, -2, -1][f] ?? 0;
+      const rightArmSwingDy = -leftArmSwingDy;
+      const wingFlutterPx = [0, 1, 1, 0, 0, 1, 1, 0][f] ?? 0;
+      const headTopClip = head ? 16 : 0;
+      const isBackAccessory = accessory?.id === 'acc_y2k_wings';
+      const isBoba = accessory?.id === 'acc_meme_boba_banana';
+      const propFront =
+        head?.id === 'head_odd_propeller' ? img('/assets/vfx/propeller_spin_front.png') : null;
+
+      const backBase = img('/assets/character/stylist_back_base.png');
+      const frontShoesUrl = shoes?.assetPath;
+      const frontShoes = img(frontShoesUrl);
+      const backBot = bottom ? img(`/assets/items_back/bottom/${bottom.id}.png`) : null;
+      const backTop = top ? img(`/assets/items_back/top/${top.id}.png`) : null;
+      const backHeadId =
+        head?.id === 'head_daily_messy' && gender === 'female'
+          ? 'head_daily_bob'
+          : head?.id === 'head_daily_bob' && gender === 'male'
+            ? 'head_daily_messy'
+            : head?.id;
+      const backHead = backHeadId ? img(`/assets/items_back/head/${backHeadId}.png`) : null;
+      const backAcc =
+        accessory && REAR_SUPPORTED_ACCESSORIES.has(accessory.id)
+          ? img(`/assets/items_back/accessory/${accessory.id}.png`)
+          : null;
+
+      if (backBase) {
+        const bw = backBase.naturalWidth;
+        const bh = backBase.naturalHeight;
+        // Alternating Left & Right Stepping Legs (y = 122..200)
+        drawGridSlice(ctx, backBase, bw, bh, 0, 122, 80, 78, hipSway, leftLegLift, flipRear);
+        drawGridSlice(ctx, backBase, bw, bh, 80, 122, 80, 78, hipSway, rightLegLift, flipRear);
+        // Counter-swinging Left & Right Arms (x < 53, x >= 107) + Center Torso & Head
+        if (!isBoba) {
+          drawGridSlice(ctx, backBase, bw, bh, 0, 62, 53, 60, qtrRearShift, torsoDy + leftArmSwingDy, flipRear);
+        }
+        drawGridSlice(ctx, backBase, bw, bh, 107, 62, 53, 60, qtrRearShift, torsoDy + rightArmSwingDy, flipRear);
+        drawGridSlice(ctx, backBase, bw, bh, 51, headTopClip, 58, 123 - headTopClip, qtrRearShift, torsoDy, flipRear);
+      }
+
+      if (frontShoes && frontShoesUrl) {
+        const darkShoes = getDarkenedCanvas(frontShoesUrl, frontShoes, 0.86);
+        drawGridSlice(ctx, darkShoes, GW, GH, 0, 122, 80, 78, hipSway, leftLegLift, flipRear);
+        drawGridSlice(ctx, darkShoes, GW, GH, 80, 122, 80, 78, hipSway, rightLegLift, flipRear);
+      }
+
+      if (backBot) {
+        const bw = backBot.naturalWidth;
+        const bh = backBot.naturalHeight;
+        drawGridSlice(ctx, backBot, bw, bh, 0, 126, 80, 74, hipSway, leftLegLift, flipRear);
+        drawGridSlice(ctx, backBot, bw, bh, 80, 126, 80, 74, hipSway, rightLegLift, flipRear);
+        drawGridSlice(ctx, backBot, bw, bh, 0, 96, GW, 32, hipSway, torsoDy, flipRear);
+      }
+
+      if (backTop) {
+        const tw = backTop.naturalWidth;
+        const th = backTop.naturalHeight;
+        if (!isBoba) {
+          drawGridSlice(ctx, backTop, tw, th, 0, 60, 52, 82, qtrRearShift, torsoDy + leftArmSwingDy, flipRear);
+        }
+        drawGridSlice(ctx, backTop, tw, th, 108, 60, 52, 82, qtrRearShift, torsoDy + rightArmSwingDy, flipRear);
+        drawGridSlice(ctx, backTop, tw, th, 50, 0, 60, GH, qtrRearShift, torsoDy, flipRear);
+      }
+
+      if (backHead) {
+        drawHeadWithPixelPropeller(ctx, head, backHead, propFront, propFrame8, qtrRearShift, torsoDy, flipRear);
+      }
+
+      if (backAcc) {
+        if (isBackAccessory) {
+          drawFlutteringWings(ctx, backAcc, qtrRearShift, torsoDy, wingFlutterPx, 80, flipRear);
+        } else {
+          drawFullGrid(ctx, backAcc, qtrRearShift, torsoDy + (isBoba ? 0 : leftArmSwingDy), flipRear);
         }
       }
     };
 
     const tickLoop = (now: number) => {
       const elapsed = Math.max(0, now - startMs);
+      const speedScale = Math.max(0.25, Math.min(2.0, walkSpeed));
       let bucket: number;
 
       if (mode === 'walk') {
-        bucket = Math.floor(elapsed / 84); // 12 FPS crisp pixel walk cycle!
+        bucket = Math.floor((elapsed * speedScale) / 84); // 12 FPS (or slow-motion when walkSpeed < 1!)
       } else if (mode === 'catwalk_strut') {
-        bucket = Math.floor(elapsed / 98); // 10.2 FPS poised runway crossover strut!
+        bucket = Math.floor((elapsed * speedScale) / 98); // 10.2 FPS poised runway crossover strut!
       } else if (mode === 'catwalk_pose') {
         bucket = Math.floor(elapsed / 220);
       } else if (mode === 'turntable') {
@@ -1005,7 +1166,12 @@ export const PixelCharacterCanvas = ({
         ctx.imageSmoothingEnabled = false;
         ctx.clearRect(0, 0, GW, GH);
 
-        if (viewAngle !== undefined && mode !== 'turntable') {
+        if (
+          mode === 'walk' &&
+          (viewAngle === 180 || viewAngle === 135 || viewAngle === 225)
+        ) {
+          renderRearWalkCycle8(viewAngle, bucket, propBucket);
+        } else if (viewAngle !== undefined && mode !== 'turntable') {
           const hop = empowerBurst && bucket % 6 === 0 ? -2 : 0;
           renderDirectionalIdle(viewAngle, bucket, false, hop, propBucket);
         } else if (mode === 'walk') {
@@ -1045,7 +1211,7 @@ export const PixelCharacterCanvas = ({
       cancelAnimationFrame(rafId);
       LOAD_LISTENERS.delete(onImgLoaded);
     };
-  }, [gender, mode, viewAngle, empowerBurst, head, top, bottom, shoes, accessory]);
+  }, [gender, mode, viewAngle, walkSpeed, empowerBurst, head, top, bottom, shoes, accessory]);
 
   return (
     <canvas

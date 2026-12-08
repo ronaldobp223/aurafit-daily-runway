@@ -86,7 +86,7 @@ export const SceneCloset = ({
   onBuyItem,
   onGoToStreet,
 }: SceneClosetProps) => {
-  const { lang, isVi } = useLanguage();
+  const { lang, isVi, ui } = useLanguage();
   const [activeSlot, setActiveSlot] = useState<ItemSlot>('top');
   const [rackMode, setRackMode] = useState<RackMode>('closet');
   const [openDrawer, setOpenDrawer] = useState<DrawerTab>(null);
@@ -308,9 +308,9 @@ export const SceneCloset = ({
                   ? 'bg-amber-300 text-[#18181b]'
                   : 'bg-[#18181b]/80 text-amber-200 hover:bg-[#18181b]'
               }`}
-              title={isVi ? 'Lưu ý Vòng 1 & Hệ May Mắn' : 'Stage 1 Memo & Lucky Styles'}
+              title={isVi ? 'Lưu ý Vòng 1 & Hệ May Mắn' : lang === 'zh' ? '第1轮场馆指令与幸运风格' : 'Stage 1 Memo & Lucky Styles'}
             >
-              {isVi ? '📜 LƯU Ý' : '📜 MEMO'}
+              {isVi ? '📜 LƯU Ý' : lang === 'zh' ? '📜 备忘' : '📜 MEMO'}
               <span className="ml-1 inline-block w-1.5 h-1.5 rounded-full bg-rose-400 animate-pulse" />
             </button>
 
@@ -322,9 +322,9 @@ export const SceneCloset = ({
                   ? 'bg-amber-300 text-[#18181b]'
                   : 'bg-[#18181b]/80 text-amber-200 hover:bg-[#18181b]'
               }`}
-              title={isVi ? 'Xem trước 3 Giám khảo hôm nay' : "Peek Today's 3 Judges"}
+              title={isVi ? 'Xem trước 3 Giám khảo hôm nay' : lang === 'zh' ? '预览今日3位评委' : "Peek Today's 3 Judges"}
             >
-              {isVi ? '⚖️ GIÁM KHẢO' : '⚖️ JUDGES'}
+              {isVi ? '⚖️ GIÁM KHẢO' : lang === 'zh' ? '⚖️ 评委' : '⚖️ JUDGES'}
             </button>
 
             <button
@@ -335,11 +335,13 @@ export const SceneCloset = ({
                   ? 'bg-pink-300 text-[#18181b]'
                   : 'bg-[#18181b]/80 text-indigo-200 hover:bg-[#18181b]'
               }`}
-              title={isVi ? 'Kho 14 Chủ đề luyện tập' : 'Practice Vault (14 Themes)'}
+              title={isVi ? 'Kho 14 Chủ đề luyện tập' : lang === 'zh' ? '14期主题练习库' : 'Practice Vault (14 Themes)'}
             >
               {isVi
                 ? `📚 KHO ĐỀ (${PRACTICE_EDITION_OPTIONS.length})`
-                : `📚 VAULT (${PRACTICE_EDITION_OPTIONS.length})`}
+                : lang === 'zh'
+                  ? `📚 主题库 (${PRACTICE_EDITION_OPTIONS.length})`
+                  : `📚 VAULT (${PRACTICE_EDITION_OPTIONS.length})`}
             </button>
           </div>
         </div>
@@ -482,7 +484,7 @@ export const SceneCloset = ({
                   gender === 'female' ? 'bg-pink-500 text-white' : 'text-slate-700'
                 }`}
               >
-                {isVi ? '♀ NỮ' : '♀ FEMALE'}
+                {isVi ? '♀ NỮ' : lang === 'zh' ? '♀ 女' : '♀ FEMALE'}
               </button>
               <button
                 type="button"
@@ -494,7 +496,7 @@ export const SceneCloset = ({
                   gender === 'male' ? 'bg-indigo-600 text-white' : 'text-slate-700'
                 }`}
               >
-                {isVi ? '♂ NAM' : '♂ MALE'}
+                {isVi ? '♂ NAM' : lang === 'zh' ? '♂ 男' : '♂ MALE'}
               </button>
             </div>
 
@@ -547,7 +549,7 @@ export const SceneCloset = ({
                 title={isVi ? 'Phối ngẫu nhiên đồ trong tủ' : 'Randomize from Owned Wardrobe'}
                 className="pixel-btn font-pixel px-2 py-0.5 bg-amber-300 hover:bg-amber-200 text-[#18181b] text-[10px] font-black cursor-pointer"
               >
-                {isVi ? '🎲 NGẪU NHIÊN' : '🎲 MIX'}
+                {isVi ? '🎲 NGẪU NHIÊN' : lang === 'zh' ? '🎲 随机' : '🎲 MIX'}
               </button>
               <button
                 type="button"
@@ -558,7 +560,9 @@ export const SceneCloset = ({
                 title={
                   isVi
                     ? 'Đổi góc nhìn toàn phòng / phóng to gương'
-                    : 'Switch Over-the-Shoulder vs Zoomed Mirror View'
+                    : lang === 'zh'
+                      ? '切换试衣间全景 / 镜面特写'
+                      : 'Switch Over-the-Shoulder vs Zoomed Mirror View'
                 }
                 className={`pixel-btn font-pixel px-2 py-0.5 text-[10px] font-black cursor-pointer ${
                   showFgSilhouette ? 'bg-indigo-200 text-[#18181b]' : 'bg-white text-[#18181b]'
@@ -567,10 +571,14 @@ export const SceneCloset = ({
                 {showFgSilhouette
                   ? isVi
                     ? '🪞 PHÒNG'
-                    : '🪞 ROOM'
+                    : lang === 'zh'
+                      ? '🪞 全景'
+                      : '🪞 ROOM'
                   : isVi
                     ? '🔍 GƯƠNG'
-                    : '🔍 ZOOM'}
+                    : lang === 'zh'
+                      ? '🔍 特写'
+                      : '🔍 ZOOM'}
               </button>
             </div>
           </div>
@@ -627,7 +635,8 @@ export const SceneCloset = ({
                     mode="mirror"
                     viewAngle={mirrorAngle}
                     size="fill"
-                    empowerBurst={rummageTick > 0}
+                    empowerBurst={false}
+                    burstTick={rummageTick}
                   />
                 </div>
               </div>
@@ -706,19 +715,27 @@ export const SceneCloset = ({
             <div className="flex items-center justify-between gap-2 rounded-sm bg-[#fffbeb] border-2 border-[#18181b] px-2.5 py-1.5 text-xs shadow-[2px_2px_0_#18181b]">
               <div className="flex items-center gap-1.5 min-w-0">
                 <span className="font-pixel font-black text-indigo-900">
-                  ⚡ {totalPreviewScore} {isVi ? 'ĐIỂM' : 'PTS'}
+                  ⚡ {totalPreviewScore} {isVi ? 'ĐIỂM' : lang === 'zh' ? '分' : 'PTS'}
                 </span>
                 <span className="font-pixel text-[10px] px-1.5 py-0.5 rounded-xs bg-amber-200 border border-[#18181b] font-bold truncate">
                   {breakdown.dominantStyle
                     ? getLocalizedStyle(breakdown.dominantStyle, lang).shortName
                     : isVi
                       ? 'PHỐI ĐA HỆ'
-                      : 'MIX'}
-                  {breakdown.hasFullSetBonus ? (isVi ? ' ★ĐỦ BỘ' : ' ★SET') : ''}
+                      : lang === 'zh'
+                        ? '自由混搭'
+                        : 'MIX'}
+                  {breakdown.hasFullSetBonus
+                    ? isVi
+                      ? ' ★ĐỦ BỘ'
+                      : lang === 'zh'
+                        ? ' ★套装'
+                        : ' ★SET'
+                    : ''}
                 </span>
                 {tryOnItems.length > 0 ? (
                   <span className="font-pixel text-[9px] text-rose-700 font-black">
-                    {isVi ? '(XEM THỬ)' : '(PREVIEW)'}
+                    {isVi ? '(XEM THỬ)' : lang === 'zh' ? '(试穿中)' : '(PREVIEW)'}
                   </span>
                 ) : null}
               </div>
@@ -730,20 +747,30 @@ export const SceneCloset = ({
                 }}
                 className="font-pixel px-2 py-0.5 rounded-xs border border-[#18181b] bg-white hover:bg-amber-100 text-[10px] font-black cursor-pointer"
               >
-                {showScoreDetail ? (isVi ? 'ẨN' : 'HIDE') : isVi ? 'ⓘ CHỈ SỐ' : 'ⓘ STATS'}
+                {showScoreDetail
+                  ? isVi
+                    ? 'ẨN'
+                    : lang === 'zh'
+                      ? '收起'
+                      : 'HIDE'
+                  : isVi
+                    ? 'ⓘ CHỈ SỐ'
+                    : lang === 'zh'
+                      ? 'ⓘ 详情'
+                      : 'ⓘ STATS'}
               </button>
             </div>
 
             {showScoreDetail ? (
               <div className="rounded-sm bg-[#fffbeb] border-2 border-[#18181b] px-2.5 py-1.5 text-[11px] grid grid-cols-3 gap-1 text-center font-bold">
                 <span>
-                  {isVi ? 'Gốc' : 'Base'}: {breakdown.baseOutfitScore}
+                  {isVi ? 'Gốc' : lang === 'zh' ? '基础' : 'Base'}: {breakdown.baseOutfitScore}
                 </span>
                 <span className="text-indigo-800">
-                  {isVi ? 'Hợp đề' : 'Theme'}: +{breakdown.themeMatchScore}
+                  {isVi ? 'Hợp đề' : lang === 'zh' ? '契合' : 'Theme'}: +{breakdown.themeMatchScore}
                 </span>
                 <span className="text-purple-800">
-                  {isVi ? 'Nguyên bộ' : 'Set'}: +{breakdown.setBonusScore}
+                  {isVi ? 'Nguyên bộ' : lang === 'zh' ? '套装' : 'Set'}: +{breakdown.setBonusScore}
                 </span>
               </div>
             ) : null}
@@ -756,10 +783,8 @@ export const SceneCloset = ({
               {tryOnItems.length > 0
                 ? isVi
                   ? '🚶 MẶC ĐỒ TỦ & RA PHỐ SĂN AURA →'
-                  : '🚶 WEAR OWNED FIT & STEP OUT →'
-                : isVi
-                  ? '🚶 BƯỚC RA PHỐ & SĂN AURA →'
-                  : '🚶 STEP OUT & FARM AURA →'}
+                  : ui.closetGoStreetBtn
+                : ui.closetGoStreetBtn}
             </button>
           </div>
         </div>
@@ -783,7 +808,7 @@ export const SceneCloset = ({
                     : 'bg-white text-slate-700 hover:bg-amber-50'
                 }`}
               >
-                {isVi ? `🏠 TỦ ĐỒ (${totalOwnedCount})` : `🏠 MY CLOSET (${totalOwnedCount})`}
+                {`${ui.closetTabOwned} (${totalOwnedCount})`}
               </button>
 
               <button
@@ -800,7 +825,7 @@ export const SceneCloset = ({
                     : 'bg-white text-slate-700 hover:bg-pink-50'
                 }`}
               >
-                {isVi ? `🛍️ SHOP THỬ (${totalShopCount})` : `🛍️ TRY SHOP (${totalShopCount})`}
+                {`${ui.closetTabShop} (${totalShopCount})`}
               </button>
             </div>
 
@@ -827,7 +852,7 @@ export const SceneCloset = ({
                         ? 'bg-indigo-600 text-white shadow-[2px_2px_0_#18181b]'
                         : 'bg-white text-[#18181b] hover:bg-amber-100'
                     }`}
-                    title={isVi ? tab.vi : tab.en}
+                    title={ui.closetSlotNames[tab.id]}
                   >
                     <span>{tab.icon}</span>
                     <span className="ml-0.5 text-[8px] opacity-85">{slotCount}</span>
@@ -931,11 +956,15 @@ export const SceneCloset = ({
                         {isEquippedOwned
                           ? isVi
                             ? '✓ ĐANG MẶC'
-                            : '✓ WEARING'
+                            : lang === 'zh'
+                              ? '✓ 已穿戴'
+                              : '✓ WEARING'
                           : owned
                             ? isVi
                               ? 'MẶC'
-                              : 'WEAR'
+                              : lang === 'zh'
+                                ? '穿戴'
+                                : 'WEAR'
                             : isTryingOn
                               ? `🏷️ ${item.price}C`
                               : `👁️ ${item.price}C`}

@@ -1,4 +1,14 @@
-export type Language = 'en' | 'vi';
+export type Language = 'en' | 'vi' | 'es' | 'de' | 'fr' | 'pt' | 'hi' | 'zh';
+
+export type QuizRegion =
+  | 'us_uk'
+  | 'vn'
+  | 'es_latam'
+  | 'de_dach'
+  | 'fr_franco'
+  | 'pt_br'
+  | 'in_hi'
+  | 'zh_cn';
 
 export type CharacterGender = 'male' | 'female';
 

@@ -32,7 +32,7 @@ import { isSfxMuted, setSfxMuted, sfx } from './utils/sfx';
 type SceneMode = 'closet' | 'street' | 'runway';
 
 export const App = () => {
-  const { lang, isVi } = useLanguage();
+  const { lang, isVi, langMeta, ui } = useLanguage();
   const {
     loading,
     busy,
@@ -201,9 +201,16 @@ export const App = () => {
       <header className="sticky top-0 z-30 bg-[#fffbeb] border-b-2 border-[#18181b] px-3 py-1.5 shadow-[0_2px_0_#18181b]">
         <div className="max-w-4xl mx-auto flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <span className="font-pixel text-sm font-black text-indigo-800 shrink-0">
-              ✨ AURAFIT
-            </span>
+            <OptionalImg
+              src="/assets/logo.png"
+              alt="AuraFit: Daily Runway"
+              className="h-7 sm:h-8 w-auto object-contain pixelated select-none shrink-0"
+              fallback={
+                <span className="font-pixel text-sm font-black text-indigo-800 shrink-0">
+                  ✨ AURAFIT
+                </span>
+              }
+            />
             <span className="font-pixel inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-xs border border-[#18181b] bg-white text-[#18181b] truncate">
               {profile.snoovatarUrl ? (
                 <img
@@ -222,7 +229,7 @@ export const App = () => {
             </span>
             <span className="px-2 py-0.5 rounded-xs border-2 border-[#18181b] bg-orange-300">
               🔥{profile.streak}
-              {isVi ? 'N' : 'D'}
+              {langMeta.dayUnit}
             </span>
             {profile.bestRankToday !== null ? (
               <span className="hidden sm:inline-block px-2 py-0.5 rounded-xs border-2 border-[#18181b] bg-indigo-200">
@@ -265,7 +272,7 @@ export const App = () => {
           >
             <div className="flex items-center justify-between border-b-2 border-[#18181b] pb-2">
               <h2 className="font-pixel text-xs sm:text-sm font-black text-[#18181b]">
-                {isVi ? '📖 CẨM NANG & 10 GIÁM KHẢO' : '📖 QUICK GUIDE & 10 JUDGES'}
+                {ui.guideTitle}
               </h2>
               <button
                 type="button"
@@ -299,9 +306,7 @@ export const App = () => {
 
             <div>
               <p className="font-pixel text-[10px] font-black text-slate-700 mb-1.5">
-                {isVi
-                  ? 'CHẠM VÀO GIÁM KHẢO ĐỂ XEM LUẬT CHẤM:'
-                  : 'TAP ANY JUDGE TO INSPECT THEIR RULE:'}
+                {ui.tapJudgeRule}
               </p>
               <div className="grid grid-cols-5 gap-1.5">
                 {allJudges.map((j) => {

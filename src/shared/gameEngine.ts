@@ -556,20 +556,27 @@ export const resolveGarmentElement = (
   item: FashionItem,
   topic?: QuizTopic
 ): GarmentElement => {
-  // Specific thematic signatures across all 45 items
+  // Specific thematic signatures across all 85 items
   if (
     item.id.includes('mushroom') ||
     item.id.includes('frog') ||
     item.id.includes('wings') ||
     item.id.includes('cat_phones') ||
     item.id.includes('peacock') ||
-    item.id.includes('propeller')
+    item.id.includes('propeller') ||
+    item.id.includes('panda') ||
+    item.id.includes('dino') ||
+    item.id.includes('cloud_slippers') ||
+    item.id.includes('carnival_plume')
   ) {
     return 'creature';
   }
   if (
     item.id.includes('sakura') ||
     item.id.includes('cardigan') ||
+    item.id.includes('floral_sunshirt') ||
+    item.id.includes('pajama_silk') ||
+    item.id.includes('coconut') ||
     item.id === 'bot_cozy_shorts' ||
     item.id === 'head_daily_bob'
   ) {
@@ -578,7 +585,8 @@ export const resolveGarmentElement = (
   if (
     item.primaryStyle === 'cyber' ||
     item.id.includes('gamer_jacket') ||
-    item.id.includes('nonla')
+    item.id.includes('nonla') ||
+    item.id.includes('techno_tracht')
   ) {
     return 'electric';
   }
@@ -589,14 +597,17 @@ export const resolveGarmentElement = (
     item.id === 'bot_hiphop_cargo' ||
     item.id === 'top_hiphop_puffer' ||
     item.id === 'shoes_hiphop_chunky' ||
-    item.id === 'shoes_vintage_oxford'
+    item.id === 'shoes_vintage_oxford' ||
+    item.id.includes('lederhosen') ||
+    item.id.includes('wooden_clogs') ||
+    item.id.includes('pretzel')
   ) {
     return 'earth';
   }
   if (item.primaryStyle === 'vintage' || item.id.includes('honeycomb')) {
     return 'sand';
   }
-  if (item.id.includes('boba')) {
+  if (item.id.includes('boba') || item.id.includes('chai') || item.id.includes('flipflops')) {
     return 'water';
   }
   if (
@@ -1089,7 +1100,7 @@ export const applyQuizOutcome = (
   const csnBuffActive = csnRoll100 < csnBuffChance;
 
   const nextComboStreak = priorStreak + 1;
-  const maxTimer = mode === 'true_false' ? 10 : diffMeta.timerSec;
+  const maxTimer = mode === 'true_false' ? 30 : diffMeta.timerSec;
   const clampedTime = Math.max(
     0,
     Math.min(maxTimer, Math.floor(options?.timeRemainingSec ?? 0))
@@ -1162,8 +1173,11 @@ export const applyQuizOutcome = (
     });
   }
 
-  // 2. Fast-Draw Speed CSC (tighter reward cap so scores stay grounded)
-  const speedChips = clampedTime >= 2 ? Math.min(5, Math.floor(clampedTime * 0.45)) : 0;
+  // 2. Fast-Draw Speed CSC (proportional across the 30s timer, capped at +5 CSC)
+  const speedChips =
+    clampedTime >= 2
+      ? Math.min(5, Math.max(1, Math.floor((clampedTime / Math.max(1, maxTimer)) * 5.5)))
+      : 0;
   if (speedChips > 0) {
     chips += speedChips;
     steps.push({

@@ -11,6 +11,7 @@ import {
   evaluateOutfitStats,
   getDailyThemeForDate,
   getPracticeThemeByIndex,
+  pickStreetEncounterNpcs,
   resolveGarmentElement,
   rollThreeVictoryChests,
   simulateRunwayContest,
@@ -44,6 +45,7 @@ import {
   localizeTrueFalseQuestion,
 } from '../../shared/quizTranslationsVi.ts';
 import {
+  DIFFICULTY_META,
   OPEN_VIBE_BANK,
   QUIZ_BANK,
   TRUE_FALSE_BANK,
@@ -52,11 +54,18 @@ import {
   pickQuestion,
   pickTrueFalseQuestion,
 } from '../../shared/quizBank.ts';
+import {
+  SUPPORTED_LANGUAGES,
+  SUPPORTED_REGIONS,
+  detectRegionFromLocaleAndTz,
+  resolveEffectiveRegion,
+} from '../../shared/i18nGlobal.ts';
+import { getTotalRegionalQuestionCount } from '../../shared/regionalQuizVault.ts';
 import type { QuizDifficulty, QuizTopic, StreetQuizOutcome } from '../../shared/types.ts';
 
 void describe('AuraFit Core Engine & 10-Judge Council', () => {
-  void it('has 45 fashion items across 5 slots & 8 styles and 10 total judges', () => {
-    assert.equal(FASHION_CATALOG.length, 45);
+  void it('has 85 fashion items (45 core + 40 world cosplay across 8 countries) across 5 slots & 8 styles and 10 total judges', () => {
+    assert.equal(FASHION_CATALOG.length, 85);
     assert.equal(JUDGES_COUNCIL.length, 9);
     assert.equal(NANA_HALO_JUDGE.id, 'nana_halo');
     const slots = new Set(FASHION_CATALOG.map((i) => i.slot));
@@ -64,6 +73,13 @@ void describe('AuraFit Core Engine & 10-Judge Council', () => {
     assert.equal(slots.size, 5);
     assert.equal(styles.size, 8);
     assert.equal(STARTER_ITEM_IDS.length, 6);
+
+    // Verify 5 items (Head, Top, Bottom, Shoes, Accessory) per each of the 8 countries
+    for (const prefix of ['vn', 'zh', 'us', 'es', 'de', 'fr', 'br', 'in']) {
+      const countryItems = FASHION_CATALOG.filter((i) => i.id.includes(`_${prefix}_`));
+      assert.equal(countryItems.length, 5, `Expected 5 national cosplay items for ${prefix}`);
+      assert.equal(new Set(countryItems.map((i) => i.slot)).size, 5);
+    }
   });
 
   void it('provides questions for every topic and difficulty', () => {
@@ -106,7 +122,7 @@ void describe('AuraFit Core Engine & 10-Judge Council', () => {
     assert.ok(breakdown.setBonusScore >= 24);
 
     const quizRes = applyQuizOutcome(0, [], DEFAULT_STARTER_OUTFIT, 'science', 'hard', true);
-    assert.equal(quizRes.nextAura, 55);
+    assert.ok(quizRes.nextAura >= 30 && quizRes.nextAura <= 48, `Expected tighter Hard base Aura, got ${quizRes.nextAura}`);
     assert.equal(quizRes.grantedBuff?.id, 'genius');
     assert.equal(quizRes.grantedBuff?.level, 3);
   });
@@ -169,6 +185,37 @@ void describe('AuraFit Core Engine & 10-Judge Council', () => {
     assert.ok(result.finalRank >= 1 && result.finalRank <= 11);
     assert.ok(result.netCoinsChange >= 0, 'Coins must never go negative via anti-softlock');
     assert.ok(result.shareText.includes('AURAFIT RUNWAY COURT TRANSCRIPT'));
+
+    const bribeResult = simulateRunwayContest({
+      playerUsername: 'tester',
+      equipped: DEFAULT_STARTER_OUTFIT,
+      quizOutcomes,
+      opponents,
+      dailyTheme: theme,
+      unlockedItemIds: STARTER_ITEM_IDS,
+      currentCoins: 50,
+      intervention: 'coffee_fee',
+      runSeed: 42,
+    });
+    const cleanResult = simulateRunwayContest({
+      playerUsername: 'tester',
+      equipped: DEFAULT_STARTER_OUTFIT,
+      quizOutcomes,
+      opponents,
+      dailyTheme: theme,
+      unlockedItemIds: STARTER_ITEM_IDS,
+      currentCoins: 50,
+      intervention: 'none',
+      runSeed: 42,
+    });
+    const bribeR1Player = bribeResult.rounds[0].standings.find((s) => s.isPlayer)!;
+    const cleanR1Player = cleanResult.rounds[0].standings.find((s) => s.isPlayer)!;
+    assert.equal(bribeResult.bribeCostCoins, 15);
+    assert.notEqual(
+      bribeR1Player.roundScore,
+      cleanR1Player.roundScore,
+      'Choosing Bribe at the Round 1 gate must immediately impact Round 1 score'
+    );
   });
 
   void it('triggers Secret Nana Halo coup when heavily penalized', () => {
@@ -282,7 +329,7 @@ void describe('AuraFit Core Engine & 10-Judge Council', () => {
       openSmGain: 18,
       openStyleTag: 'daily',
     });
-    assert.equal(openRes.auraDelta, 22);
+    assert.equal(openRes.auraDelta, 10);
     assert.equal(openRes.nextComboStreak, 2, 'Open Vibe never breaks existing streak');
     assert.equal(openRes.tally.upgradedSlots.length, 1);
 
@@ -398,23 +445,29 @@ void describe('AuraFit Core Engine & 10-Judge Council', () => {
       `Expected >= 5,000 question variations, got ${totalVariations}`
     );
 
-    // Verify each Street NPC has strict, non-overlapping specialtyTopics partitioning all 7 topics + animStripPath
+    // Verify 6 distinct Street NPCs (including Old Beggar, Billionaire, Single Mom) each have 2-3 domain specialties & animStripPath
+    assert.equal(STREET_NPCS.length, 6);
+    assert.ok(STREET_NPCS.some((n) => n.id === 'npc_beggar'));
+    assert.ok(STREET_NPCS.some((n) => n.id === 'npc_billionaire'));
+    assert.ok(STREET_NPCS.some((n) => n.id === 'npc_single_mom'));
     const coveredTopics = new Set<QuizTopic>();
     for (const npc of STREET_NPCS) {
       assert.ok(npc.animStripPath.endsWith('_strip.png'));
-      assert.ok(npc.specialtyTopics.length >= 2);
+      assert.ok(npc.specialtyTopics.length >= 2 && npc.specialtyTopics.length <= 3);
       for (const topic of npc.specialtyTopics) {
-        assert.ok(!coveredTopics.has(topic), `Topic ${topic} overlapped across NPCs`);
         coveredTopics.add(topic);
       }
     }
     assert.equal(coveredTopics.size, 7);
 
-    // Draw 180 sequential questions for science/hard with excludeIds and verify 0 repeats + 100% EN/VI localization
+    const trio = pickStreetEncounterNpcs(20261208);
+    assert.equal(new Set(trio.map((n) => n.id)).size, 3);
+
+    // Draw 180 sequential questions for science/super_hard with excludeIds and verify 0 repeats + 100% EN/VI localization
     const seenIds: string[] = [];
     const seenIdsSet = new Set<string>();
     for (let i = 0; i < 180; i += 1) {
-      const q = pickQuestion('science', 'hard', seenIds, 777 + i * 13);
+      const q = pickQuestion('science', 'super_hard', seenIds, 777 + i * 13);
       assert.ok(!seenIdsSet.has(q.id), `Repeated question ID ${q.id} on replay #${i}`);
       seenIds.push(q.id);
       seenIdsSet.add(q.id);
@@ -525,5 +578,100 @@ void describe('AuraFit Core Engine & 10-Judge Council', () => {
       STARTING_PLAYER_COINS + 5 * avgNetPerMixedMatch >= 380,
       '5+ average matches reach the 380C+ mid-tier shop threshold'
     );
+
+    // Verify harder rivals eliminate an unbuffed starter player before #1!
+    assert.ok(
+      res.finalRank > 3,
+      `Expected unbuffed starter player to struggle against upgraded rivals, got rank #${res.finalRank}`
+    );
+  });
+
+  void it('enforces Super-Hard ~3% Exponential Power, low-chance Absurd Penalty on right answers, and Pity Points on wrong answers', () => {
+    // 1. Wrong answer always grants small positive Pity Points (+2..+5 SM) & resets streak
+    const wrongRes = applyQuizOutcome(10, [], DEFAULT_STARTER_OUTFIT, 'culture', 'hard', false, {
+      comboStreak: 3,
+      npcId: 'npc_beggar',
+    });
+    assert.equal(wrongRes.nextComboStreak, 0);
+    assert.equal(wrongRes.tally.pityBonusTriggered, true);
+    assert.ok(wrongRes.auraDelta >= 2 && wrongRes.auraDelta <= 5);
+    assert.equal(wrongRes.nextAura, 10 + wrongRes.auraDelta);
+
+    // 2. Monte Carlo across 2,000 deterministic rollSeeds on Super Hard:
+    //    ~3% trigger Exponential Power (exp_ascension) and ~7% trigger Absurd Penalty!
+    let expCount = 0;
+    let absurdCount = 0;
+    for (let s = 1; s <= 2000; s += 1) {
+      const r = applyQuizOutcome(50, [], DEFAULT_STARTER_OUTFIT, 'science', 'super_hard', true, {
+        comboStreak: 1,
+        rollSeed: s * 7919,
+        npcId: 'npc_billionaire',
+      });
+      if (r.tally.exponentialTriggered) {
+        expCount += 1;
+        assert.ok(r.auraDelta >= 120, `Exponential power should burst high, got ${r.auraDelta}`);
+      }
+      if (r.tally.absurdPenaltyTriggered) {
+        absurdCount += 1;
+        assert.ok(r.auraDelta < 0, `Absurd penalty must deduct points, got ${r.auraDelta}`);
+      }
+    }
+    assert.ok(expCount >= 30 && expCount <= 95, `Expected ~3% (60/2000) exp triggers, got ${expCount}`);
+    assert.ok(
+      absurdCount >= 85 && absurdCount <= 200,
+      `Expected ~7% (~135/2000) absurd penalty triggers, got ${absurdCount}`
+    );
+  });
+
+  void it('supports 30s quiz timers, 8 Reddit languages (including Chinese), timezone/locale region detection, and 8 regional question pools', () => {
+    // 1. All 4 difficulties give 30s to answer
+    for (const d of ['easy', 'medium', 'hard', 'super_hard'] as QuizDifficulty[]) {
+      assert.equal(DIFFICULTY_META[d].timerSec, 30);
+    }
+
+    // 2. 8 supported Reddit languages & 8 regions + timezone/locale detection (including zh / zh_cn)
+    assert.equal(SUPPORTED_LANGUAGES.length, 8);
+    assert.equal(SUPPORTED_REGIONS.length, 8);
+    assert.equal(detectRegionFromLocaleAndTz('en-US', 'Asia/Ho_Chi_Minh'), 'vn');
+    assert.equal(detectRegionFromLocaleAndTz('zh-CN', 'Asia/Shanghai'), 'zh_cn');
+    assert.equal(detectRegionFromLocaleAndTz('en-US', 'Asia/Taipei'), 'zh_cn');
+    assert.equal(detectRegionFromLocaleAndTz('de-DE', 'Europe/Berlin'), 'de_dach');
+    assert.equal(detectRegionFromLocaleAndTz('es-MX', 'America/Mexico_City'), 'es_latam');
+    assert.equal(detectRegionFromLocaleAndTz('fr-FR', 'Europe/Paris'), 'fr_franco');
+    assert.equal(detectRegionFromLocaleAndTz('pt-BR', 'America/Sao_Paulo'), 'pt_br');
+    assert.equal(detectRegionFromLocaleAndTz('en-IN', 'Asia/Kolkata'), 'in_hi');
+    assert.equal(detectRegionFromLocaleAndTz('en-US', 'America/New_York'), 'us_uk');
+
+    assert.equal(resolveEffectiveRegion('zh', 'auto', 'us_uk'), 'zh_cn');
+    assert.equal(resolveEffectiveRegion('de', 'auto', 'us_uk'), 'de_dach');
+    assert.equal(resolveEffectiveRegion('en', 'auto', 'vn'), 'vn');
+    assert.equal(resolveEffectiveRegion('es', 'fr_franco', 'us_uk'), 'fr_franco');
+
+    // 3. Expanded regional vault adds 2,500+ regional variations (>10,500 total) and serves native questions per region & language
+    assert.ok(getTotalRegionalQuestionCount() >= 2500);
+    assert.ok(getTotalQuestionVariationCount() >= 10000);
+
+    const topics: QuizTopic[] = ['lifestyle', 'culture', 'language', 'science', 'pop', 'animals', 'fashion'];
+    for (const langEntry of SUPPORTED_LANGUAGES) {
+      const reg = langEntry.defaultRegion;
+      for (const top of topics) {
+        const fq = pickQuestion(top, 'hard', [], 7, reg);
+        assert.ok(fq.id.startsWith(`reg_f|${reg}|${top}|`), `Expected regional fact ID, got ${fq.id}`);
+        const locFq = localizeQuizQuestion(fq, langEntry.code);
+        assert.equal(locFq.options.length, 4);
+        assert.equal(new Set(locFq.options).size, 4, `Distinct 4 options required for ${fq.id}`);
+        assert.ok(locFq.prompt.length > 10);
+
+        const tfq = pickTrueFalseQuestion(top, [], 5, reg);
+        assert.ok(tfq.id.startsWith(`reg_tf|${reg}|${top}|`));
+        const locTf = localizeTrueFalseQuestion(tfq, langEntry.code);
+        assert.ok(locTf.statement.length > 10);
+
+        const ovq = pickOpenVibeQuestion(top, [], 3, reg);
+        assert.ok(ovq.id.startsWith(`reg_ov|${reg}|${top}|`));
+        const locOv = localizeOpenVibeQuestion(ovq, langEntry.code);
+        assert.equal(locOv.options.length, 4);
+      }
+    }
   });
 });

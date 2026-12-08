@@ -2,15 +2,16 @@ import { useEffect, useRef, useState } from 'react';
 import {
   DEFAULT_OUTFIT_LEVELS,
   ELEMENT_META,
-  STREET_NPCS,
   TOPIC_ELEMENT_MAP,
   applyQuizOutcome,
   getBaseChipsForDifficulty,
   getCscDiffForMode,
+  getCsnBuffChancePercent,
   getCsnRatioForMode,
   getEquippedItems,
   getPrimedJokerSlots,
   getUpgradeTierMeta,
+  pickStreetEncounterNpcs,
   resolveGarmentElement,
 } from '../../shared/gameEngine';
 import {
@@ -52,6 +53,7 @@ import type {
   QuizTallyBreakdown,
   QuizTallyStep,
   QuizTopic,
+  StreetNpc,
   StreetQuizOutcome,
   TrueFalseQuestion,
 } from '../../shared/types';
@@ -61,6 +63,7 @@ import { AnimatedPortraitCanvas } from './AnimatedPortraitCanvas';
 import { Avatar2D } from './Avatar2D';
 import { OptionalImg } from './OptionalImg';
 import { PixelStageCelebrationCanvas } from './PixelSwarmVfx';
+import { StreetWorldBackdrop } from './StreetWorldBackdrop';
 
 const SEEN_QUESTIONS_STORAGE_KEY = 'aurafit:seen_q_v1';
 const MAX_SEEN_HISTORY = 2000;
@@ -98,7 +101,19 @@ type SceneStreetProps = {
   onBackHome: () => void;
 };
 
-type StepPhase = 'walking' | 'choose' | 'answering' | 'feedback';
+type StepPhase = 'walking' | 'choose' | 'answering' | 'feedback' | 'entering_runway';
+
+/** Fixed world sidewalk coordinates (in 16:9 tile units) for the 3 chance street encounters */
+const NPC_WORLD_U = [2.05, 3.3, 4.52] as const;
+/** Center of the built-in Red Carpet & Open Golden Double Doors inside Tile 5 ('finale'): 5 + 898 / 1280 */
+const RUNWAY_DOOR_WORLD_U = 5 + 898 / 1280;
+
+const getLiveViewSpanU = (el: HTMLDivElement | null): number => {
+  if (!el) return 1.72;
+  const r = el.getBoundingClientRect();
+  if (r.width <= 0 || r.height <= 0) return 1.72;
+  return Math.max(0.75, r.width / (r.height * (16 / 9)));
+};
 
 const TOPIC_ICONS: Array<{ id: QuizTopic; icon: string }> = [
   { id: 'lifestyle', icon: '☕' },
@@ -110,7 +125,7 @@ const TOPIC_ICONS: Array<{ id: QuizTopic; icon: string }> = [
   { id: 'fashion', icon: '👗' },
 ];
 
-const DIFFS: QuizDifficulty[] = ['easy', 'medium', 'hard'];
+const DIFFS: QuizDifficulty[] = ['easy', 'medium', 'hard', 'super_hard'];
 
 const SLOT_SHORT_ICON: Record<FashionItem['slot'], string> = {
   head: '🧢',
@@ -173,28 +188,40 @@ export const SceneStreet = ({
   onCompleteStreet,
   onBackHome,
 }: SceneStreetProps) => {
-  const { lang, isVi } = useLanguage();
+  const { lang, isVi, region, regionMeta, langMeta, ui } = useLanguage();
+  const [runSalt] = useState<number>(() => Math.floor(Math.random() * 1_000_000));
+  const [encounterNpcs] = useState<[StreetNpc, StreetNpc, StreetNpc]>(() =>
+    pickStreetEncounterNpcs(dateSeedOffset + runSalt)
+  );
   const [npcIndex, setNpcIndex] = useState(0);
   const [phase, setPhase] = useState<StepPhase>('walking');
+  const [cameraU, setCameraU] = useState(0.12);
+  const [walkSegProgress, setWalkSegProgress] = useState(0);
+  const [venueWalkRatio, setVenueWalkRatio] = useState(0);
+  const [stageDims, setStageDims] = useState<{ w: number; h: number }>({ w: 860, h: 272 });
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const cameraURef = useRef(0.12);
+  const initializedCamRef = useRef(false);
+  const outcomesRef = useRef<StreetQuizOutcome[]>([]);
+
   const [selectedTopic, setSelectedTopic] = useState<QuizTopic>(
-    () => STREET_NPCS[0]?.specialtyTopics[0] ?? 'lifestyle'
+    () => encounterNpcs[0]?.specialtyTopics[0] ?? 'lifestyle'
   );
-  const [quizMode, setQuizMode] = useState<QuizFormatMode>('true_false');
-  const [selectedDiff, setSelectedDiff] = useState<QuizDifficulty>('medium');
+  const [quizMode, setQuizMode] = useState<QuizFormatMode>('fact');
+  const [selectedDiff, setSelectedDiff] = useState<QuizDifficulty>('hard');
   const [showTopicInfo, setShowTopicInfo] = useState(false);
   const [showFunFact, setShowFunFact] = useState(false);
   const [inspectedCardId, setInspectedCardId] = useState<string | null>(null);
 
-  // Active question states across all 3 quiz modes + persistent 6,400+ vault anti-repeat memory
+  // Active question states across all 3 quiz modes + persistent 8,100+ vault anti-repeat memory
   const [activeFactQ, setActiveFactQ] = useState<QuizQuestion | null>(null);
   const [activeTfQ, setActiveTfQ] = useState<TrueFalseQuestion | null>(null);
   const [activeOpenQ, setActiveOpenQ] = useState<OpenVibeQuestion | null>(null);
   const [tfDealIndex, setTfDealIndex] = useState<1 | 2>(1);
   const [chosenOptIdx, setChosenOptIdx] = useState<number | null>(null);
   const [chosenBool, setChosenBool] = useState<boolean | null>(null);
-  const [timeLeft, setTimeLeft] = useState(10);
+  const [timeLeft, setTimeLeft] = useState(30);
   const [usedIds, setUsedIds] = useState<string[]>(() => loadPersistedSeenIds());
-  const [runSalt] = useState<number>(() => Math.floor(Math.random() * 1_000_000));
 
   // Core compounding CSC x CSN & Garment Upgrade state
   const [aura, setAura] = useState(0);
@@ -247,12 +274,12 @@ export const SceneStreet = ({
     return () => clearCascadeTimers();
   }, []);
 
-  const currentNpc = getLocalizedNpc(STREET_NPCS[npcIndex] ?? STREET_NPCS[0]!, lang);
+  const currentNpc = getLocalizedNpc(encounterNpcs[npcIndex] ?? encounterNpcs[0], lang);
   const allowedTopics = currentNpc.specialtyTopics;
   const effectiveTopic: QuizTopic = allowedTopics.includes(selectedTopic)
     ? selectedTopic
     : (allowedTopics[0] ?? 'lifestyle');
-  const isWalking = phase === 'walking';
+  const isWalking = phase === 'walking' || phase === 'entering_runway';
   const equippedItems = getEquippedItems(equipped);
   const primedInfo = getPrimedJokerSlots(
     equipped,
@@ -283,19 +310,120 @@ export const SceneStreet = ({
   const previewD = getCscDiffForMode(selectedDiff, quizMode);
   const previewQ = getCsnRatioForMode(selectedDiff, quizMode);
   const previewCsc =
-    quizMode === 'open' ? 18 : previewU1 + Math.max(0, nextChainN - 1) * previewD;
+    quizMode === 'open' ? 8 : previewU1 + Math.max(0, nextChainN - 1) * previewD;
   const previewCsn =
     quizMode === 'open'
       ? 1.0
       : Math.round(Math.pow(previewQ, Math.max(0, nextChainN - 1)) * 100) / 100;
 
+  // Track stage viewport dimensions so 16:9 world tiles & 1:1 sidewalk positions align on every screen
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      if (!entry) return;
+      const { width, height } = entry.contentRect;
+      if (width > 0 && height > 0) {
+        setStageDims((prev) =>
+          Math.abs(prev.w - width) < 1 && Math.abs(prev.h - height) < 1
+            ? prev
+            : { w: width, h: height }
+        );
+      }
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // Seamless 60-FPS 1:1 world-locked camera scroll between chance NPC encounters (ZERO background snap!)
   useEffect(() => {
     if (phase !== 'walking') return;
-    const timer = setTimeout(() => {
-      setPhase('choose');
-    }, 1500);
-    return () => clearTimeout(timer);
+    const spanU = getLiveViewSpanU(stageRef.current);
+    const stopNpcU = NPC_WORLD_U[npcIndex] ?? 2.05;
+    const targetU = Math.max(0, stopNpcU - 0.6 * spanU);
+
+    let fromU = cameraURef.current;
+    if (npcIndex === 0 && !initializedCamRef.current) {
+      initializedCamRef.current = true;
+      fromU = Math.max(0, targetU - 0.92);
+      cameraURef.current = fromU;
+    }
+
+    const durationMs = npcIndex === 0 ? 1500 : 1920;
+    const startMs = performance.now();
+    let rafId = 0;
+
+    const stepScroll = (now: number) => {
+      const t = Math.min(1, Math.max(0, (now - startMs) / durationMs));
+      const eased =
+        t < 0.72 ? (t / 0.72) * 0.8 : 0.8 + (1 - Math.pow(1 - (t - 0.72) / 0.28, 2)) * 0.2;
+      const cur = fromU + (targetU - fromU) * eased;
+      cameraURef.current = cur;
+      setCameraU(cur);
+      setWalkSegProgress(t);
+
+      if (t < 1) {
+        rafId = requestAnimationFrame(stepScroll);
+      } else {
+        cameraURef.current = targetU;
+        setCameraU(targetU);
+        setWalkSegProgress(1);
+        setPhase('choose');
+      }
+    };
+
+    rafId = requestAnimationFrame(stepScroll);
+    return () => cancelAnimationFrame(rafId);
   }, [phase, npcIndex]);
+
+  // Smooth post-Stop-3 walk onto Final Map BG (Tile 5: Fixed Art-Deco RUNWAY Theater) & slow-motion footsteps inside!
+  useEffect(() => {
+    if (phase !== 'entering_runway') return;
+    const fromU = cameraURef.current;
+    const scrollDurationMs = 1800;
+    const doorWalkDurationMs = 2850;
+    const totalMs = scrollDurationMs + doorWalkDurationMs;
+    const startMs = performance.now();
+    let shutterPlayed = false;
+    let rafId = 0;
+
+    const stepEntrance = (now: number) => {
+      const elapsed = Math.max(0, now - startMs);
+      const spanU = getLiveViewSpanU(stageRef.current);
+      // Locks camera permanently on Final Map Tile 5 with the built-in RUNWAY doorway centered at 68% of viewport!
+      const finalTargetU = Math.max(0, RUNWAY_DOOR_WORLD_U - 0.68 * spanU);
+
+      if (elapsed <= scrollDurationMs) {
+        const t = elapsed / scrollDurationMs;
+        const eased = 1 - Math.pow(1 - t, 2);
+        const cur = fromU + (finalTargetU - fromU) * eased;
+        cameraURef.current = cur;
+        setCameraU(cur);
+        setWalkSegProgress(t);
+        setVenueWalkRatio(0);
+      } else {
+        cameraURef.current = finalTargetU;
+        setCameraU(finalTargetU);
+        setWalkSegProgress(1);
+        const doorT = Math.min(1, (elapsed - scrollDurationMs) / doorWalkDurationMs);
+        setVenueWalkRatio(doorT);
+        if (!shutterPlayed && doorT >= 0.64) {
+          shutterPlayed = true;
+          sfx.shutter();
+        }
+      }
+
+      if (elapsed < totalMs) {
+        rafId = requestAnimationFrame(stepEntrance);
+      } else {
+        onCompleteStreet(outcomesRef.current);
+      }
+    };
+
+    rafId = requestAnimationFrame(stepEntrance);
+    return () => cancelAnimationFrame(rafId);
+  }, [phase, onCompleteStreet]);
 
   const rollAuraCounter = (fromVal: number, toVal: number) => {
     const frames = 7;
@@ -322,6 +450,19 @@ export const SceneStreet = ({
     const hadStreak = comboStreak >= 1;
     const effectiveDiff: QuizDifficulty = params.mode === 'fact' ? selectedDiff : 'medium';
 
+    let qCharSum = 0;
+    for (let ci = 0; ci < params.questionId.length; ci += 1) {
+      qCharSum = (qCharSum * 31 + params.questionId.charCodeAt(ci)) % 100_000;
+    }
+    const outcomeRollSeed =
+      runSalt * 31 +
+      dateSeedOffset * 17 +
+      npcIndex * 97 +
+      outcomes.length * 53 +
+      timeLeft * 13 +
+      qCharSum +
+      1;
+
     const res = applyQuizOutcome(
       aura,
       buffs,
@@ -337,6 +478,8 @@ export const SceneStreet = ({
         slotElements,
         openSmGain: params.openOption?.smGain,
         openStyleTag: params.openOption?.styleTag,
+        rollSeed: outcomeRollSeed,
+        npcId: currentNpc.id,
       }
     );
 
@@ -361,6 +504,7 @@ export const SceneStreet = ({
       grantedBuff: res.grantedBuff,
       timeRemainingSec: params.isCorrect && params.mode !== 'open' ? timeLeft : 0,
       mode: params.mode,
+      outcomeRollSeed,
       ...(params.openOption
         ? {
             openSmGain: params.openOption.smGain,
@@ -368,7 +512,11 @@ export const SceneStreet = ({
           }
         : {}),
     };
-    setOutcomes((prev) => [...prev, nextOutcome]);
+    setOutcomes((prev) => {
+      const updated = [...prev, nextOutcome];
+      outcomesRef.current = updated;
+      return updated;
+    });
 
     setLastFeedback({
       correct: params.isCorrect,
@@ -379,15 +527,17 @@ export const SceneStreet = ({
       ...(params.openOptIdx !== undefined ? { openOptIdx: params.openOptIdx } : {}),
     });
 
-    if (!params.isCorrect) {
-      setStreakBrokeOnMiss(hadStreak);
-      if (hadStreak) {
+    if (!params.isCorrect || res.tally.absurdPenaltyTriggered) {
+      setStreakBrokeOnMiss(!params.isCorrect && hadStreak);
+      if (res.tally.absurdPenaltyTriggered) {
+        sfx.streakBreak();
+      } else if (hadStreak) {
         sfx.streakBreak();
       } else {
         sfx.wrong();
       }
-      setLiveChips(0);
-      setLiveMult(0);
+      setLiveChips(res.tally.finalChips);
+      setLiveMult(res.tally.finalMult);
       setDisplayedAura(res.nextAura);
       setDisplayedSlotLevels(res.nextSlotLevels);
       setDisplayedSlotElements(res.nextSlotElements);
@@ -400,7 +550,7 @@ export const SceneStreet = ({
       const tid = setTimeout(() => {
         setPhase('feedback');
         setFinalSlam(true);
-      }, 260);
+      }, 240);
       cascadeTimersRef.current.push(tid);
       return;
     }
@@ -571,22 +721,22 @@ export const SceneStreet = ({
     };
 
     if (mode === 'open') {
-      const oq = pickOpenVibeQuestion(effectiveTopic, usedIds, seed);
+      const oq = pickOpenVibeQuestion(effectiveTopic, usedIds, seed, region);
       recordUsed(oq.id);
       setActiveOpenQ(oq);
       setActiveTfQ(null);
       setActiveFactQ(null);
       setPhase('answering');
     } else if (mode === 'true_false') {
-      const tfq = pickTrueFalseQuestion(effectiveTopic, usedIds, seed);
+      const tfq = pickTrueFalseQuestion(effectiveTopic, usedIds, seed, region);
       recordUsed(tfq.id);
       setActiveTfQ(tfq);
       setActiveOpenQ(null);
       setActiveFactQ(null);
-      setTimeLeft(10);
+      setTimeLeft(30);
       setPhase('answering');
     } else {
-      const fq = pickQuestion(effectiveTopic, selectedDiff, usedIds, seed);
+      const fq = pickQuestion(effectiveTopic, selectedDiff, usedIds, seed, region);
       recordUsed(fq.id);
       setActiveFactQ(fq);
       setActiveTfQ(null);
@@ -609,14 +759,15 @@ export const SceneStreet = ({
     setLiveMult(null);
     setFinalSlam(false);
 
-    if (npcIndex + 1 < STREET_NPCS.length) {
-      const nextNpc = STREET_NPCS[npcIndex + 1]!;
+    if (npcIndex + 1 < encounterNpcs.length) {
+      const nextNpc = encounterNpcs[npcIndex + 1]!;
       setSelectedTopic(nextNpc.specialtyTopics[0] ?? 'lifestyle');
       setNpcIndex((i) => i + 1);
       setLastFeedback(null);
       setPhase('walking');
     } else {
-      onCompleteStreet(outcomes);
+      setLastFeedback(null);
+      setPhase('entering_runway');
     }
   };
 
@@ -624,10 +775,10 @@ export const SceneStreet = ({
   const shownChips = liveChips ?? previewCsc;
   const shownMult = liveMult ?? previewCsn;
   const locActiveStep = activeStep ? localizeTallyStep(activeStep, lang) : null;
-  const auraUnit = isVi ? 'SM' : 'AURA';
+  const auraUnit = langMeta.auraUnit;
   const empowerBurstActive = phase === 'feedback' && empowerTick > 0 && Boolean(lastFeedback?.correct);
-  const cscLabel = isVi ? 'CSC' : 'CHIPS';
-  const csnLabel = isVi ? 'CSN' : 'MULT';
+  const cscLabel = langMeta.chipsUnit;
+  const csnLabel = langMeta.multUnit;
 
   const isOverdriveGlowing =
     (activeTally?.overdrive && (finalSlam || shownMult >= 1.7)) ||
@@ -636,11 +787,93 @@ export const SceneStreet = ({
     phase === 'feedback' &&
     quizMode === 'true_false' &&
     tfDealIndex === 1 &&
-    Boolean(lastFeedback?.correct);
+    Boolean(lastFeedback?.correct) &&
+    !activeTally?.absurdPenaltyTriggered;
   const totalUpgradesCount = Object.values(displayedSlotLevels).reduce(
     (acc, lv) => acc + Math.max(0, lv - 1),
     0
   );
+
+  const viewSpanU = Math.max(0.75, stageDims.w / Math.max(1, stageDims.h * (16 / 9)));
+  const sidewalkFrontBottomPx = Math.max(8, Math.round(stageDims.h * 0.042));
+  const sidewalkNpcBottomPx = Math.max(12, Math.round(stageDims.h * 0.064));
+
+  // Compute continuous player stroll, walk-past crossover & slow-motion walk onto Final Map's built-in Red Carpet
+  const playerStagePose = (() => {
+    const baseLeftPct = 22;
+    if (phase === 'walking' && npcIndex >= 1) {
+      const passSurgePct = Math.sin(walkSegProgress * Math.PI) * 16;
+      return {
+        leftPct: baseLeftPct + passSurgePct,
+        bottomPx: sidewalkFrontBottomPx,
+        scale: 1,
+        opacity: 1,
+        viewAngle: undefined as 135 | 180 | undefined,
+        walkSpeed: 1,
+      };
+    }
+
+    if (phase === 'entering_runway') {
+      if (venueWalkRatio <= 0) {
+        const passSurgePct = Math.sin(walkSegProgress * Math.PI) * 12 + walkSegProgress * 6;
+        return {
+          leftPct: baseLeftPct + passSurgePct,
+          bottomPx: sidewalkFrontBottomPx,
+          scale: 1,
+          opacity: 1,
+          viewAngle: undefined as 135 | 180 | undefined,
+          walkSpeed: 0.94,
+        };
+      }
+
+      const carpetMidBottomPx = Math.round(stageDims.h * 0.115);
+      const doorwayThresholdBottomPx = Math.round(stageDims.h * 0.185);
+
+      if (venueWalkRatio <= 0.45) {
+        const p1 = venueWalkRatio / 0.45;
+        const easedP1 = 1 - Math.pow(1 - p1, 1.55);
+        return {
+          leftPct: 28 + easedP1 * (68 - 28),
+          bottomPx: sidewalkFrontBottomPx,
+          scale: 1,
+          opacity: 1,
+          viewAngle: undefined as 135 | 180 | undefined,
+          walkSpeed: 0.82 - p1 * 0.3, // Smoothly slows down 0.82x -> 0.52x approaching Red Carpet
+        };
+      }
+
+      if (venueWalkRatio <= 0.65) {
+        const p2 = (venueWalkRatio - 0.45) / 0.2;
+        return {
+          leftPct: 68,
+          bottomPx: sidewalkFrontBottomPx + p2 * (carpetMidBottomPx - sidewalkFrontBottomPx),
+          scale: 1 - p2 * 0.1,
+          opacity: 1,
+          viewAngle: 135 as const, // 3/4-rear 8-frame detailed stepping pivot onto the built-in Red Carpet
+          walkSpeed: 0.46,
+        };
+      }
+
+      const p3 = (venueWalkRatio - 0.65) / 0.35;
+      return {
+        leftPct: 68,
+        bottomPx: carpetMidBottomPx + p3 * (doorwayThresholdBottomPx - carpetMidBottomPx),
+        scale: 0.9 - p3 * 0.22,
+        opacity: p3 > 0.74 ? Math.max(0, 1 - (p3 - 0.74) / 0.26) : 1,
+        viewAngle: 180 as const, // Full-rear 8-frame slow-motion footsteps through the built-in golden doorway
+        walkSpeed: 0.4,
+      };
+    }
+
+    return {
+      leftPct: baseLeftPct,
+      bottomPx: sidewalkFrontBottomPx,
+      scale: 1,
+      opacity: 1,
+      viewAngle: undefined as 135 | 180 | undefined,
+      walkSpeed: 1,
+    };
+  })();
 
   return (
     <div className="flex flex-col gap-2 w-full max-w-4xl mx-auto">
@@ -652,12 +885,18 @@ export const SceneStreet = ({
             onClick={onBackHome}
             className="pixel-btn font-pixel px-2 py-0.5 bg-white hover:bg-amber-100 font-black text-[#18181b] text-[10px] cursor-pointer"
           >
-            {isVi ? '← PHÒNG GƯƠNG' : '← MIRROR'}
+            {ui.streetBackMirror}
           </button>
           <span className="font-pixel font-black text-[#18181b]">
-            {isVi
-              ? `TRẠM ${npcIndex + 1}/${STREET_NPCS.length}`
-              : `STOP ${npcIndex + 1}/${STREET_NPCS.length}`}
+            {phase === 'entering_runway'
+              ? ui.streetEnteringRunway
+              : ui.streetStopCounter(npcIndex + 1, encounterNpcs.length)}
+          </span>
+          <span
+            className="font-pixel px-2 py-0.5 rounded-xs border border-[#18181b] bg-emerald-100 text-emerald-950 text-[9px] font-black"
+            title={regionMeta.names[lang]}
+          >
+            {regionMeta.flag} {regionMeta.nativeName}
           </span>
           {comboStreak >= 1 ? (
             <span
@@ -691,12 +930,13 @@ export const SceneStreet = ({
         </div>
       </div>
 
-      {/* 2D Parallax Pixel Street Stage + 60fps Homing Pixel Comets, Fireworks & 3D Orbiting Swarms */}
+      {/* 2D Living Pixel Street World + Built-in Final Map Catwalk Theater + 60fps Pixel Fireworks */}
       <div
-        className={`pixel-panel relative overflow-hidden h-52 sm:h-60 bg-sky-200 ${
+        ref={stageRef}
+        className={`pixel-panel relative overflow-hidden h-56 sm:h-68 bg-sky-300 ${
           phase === 'feedback' && lastFeedback && !lastFeedback.correct
             ? 'animate-quiz-shake'
-            : finalSlam && lastFeedback?.correct
+            : phase === 'feedback' && finalSlam && lastFeedback?.correct
               ? 'animate-balatro-slam'
               : ''
         }`}
@@ -713,24 +953,8 @@ export const SceneStreet = ({
           />
         ) : null}
 
-        <div
-          className={`absolute inset-0 flex w-[400%] pointer-events-none ${
-            isWalking ? 'animate-parallax' : ''
-          }`}
-        >
-          {[false, true, false, true].map((mirrored, dup) => (
-            <div key={dup} className="w-1/4 h-full relative">
-              <OptionalImg
-                src="/assets/backgrounds/street_bg.png"
-                alt="Street Background"
-                className={`w-full h-full object-cover object-bottom pixelated ${
-                  mirrored ? '-scale-x-100' : ''
-                }`}
-                fallback={null}
-              />
-            </div>
-          ))}
-        </div>
+        {/* Unified 1:1 World-Locked Pixel Boulevard + Gemini Animated Street Life + Fixed Final RUNWAY Theater Map */}
+        <StreetWorldBackdrop cameraU={cameraU} className="absolute inset-0 w-full h-full z-0" />
 
         {/* Full-Stage 60fps Pixel Homing Comets, Fireworks, Bouncing Gold Coins & Fluttering Streamers! */}
         <PixelStageCelebrationCanvas
@@ -744,14 +968,82 @@ export const SceneStreet = ({
           className="absolute inset-0 w-full h-full z-25"
         />
 
-        {/* Player Character Wearing Live-Upgraded Clothes & Borderless Floating Overhead Callouts */}
+        {/* ALL 3 ENCOUNTER NPCS PLANTED 1:1 ON THE SIDEWALK STONES — PLAYER WALKS PAST & ANSWERED NPC FADES OUT! */}
+        {encounterNpcs.map((rawNpc, idx) => {
+          const npcWorldU = NPC_WORLD_U[idx] ?? 2.05;
+          const npcLeftPct = ((npcWorldU - cameraU) / viewSpanU) * 100;
+          if (npcLeftPct < -18 || npcLeftPct > 118) return null;
+
+          const locNpc = getLocalizedNpc(rawNpc, lang);
+          const isCurrentEncounter = idx === npcIndex && !isWalking;
+          const hasBeenAnswered = idx < npcIndex || phase === 'entering_runway';
+
+          // Once player steps past the answered NPC, fade smoothly to 0 as they recede behind
+          const npcOpacity =
+            hasBeenAnswered && npcLeftPct < 42
+              ? Math.max(0, Math.min(1, (npcLeftPct - 3) / 37))
+              : 1;
+          const npcScale =
+            hasBeenAnswered && npcLeftPct < 42
+              ? Math.max(0.9, 0.9 + 0.1 * Math.max(0, (npcLeftPct - 3) / 39))
+              : 1;
+          if (npcOpacity <= 0.01) return null;
+
+          return (
+            <div
+              key={`${rawNpc.id}-${idx}`}
+              className="pointer-events-none absolute z-15 flex flex-col items-center will-change-transform"
+              style={{
+                left: `${npcLeftPct}%`,
+                bottom: `${sidewalkNpcBottomPx}px`,
+                opacity: npcOpacity,
+                transform: `translate3d(-50%, 0, 0) scale(${npcScale})`,
+              }}
+            >
+              {!hasBeenAnswered || npcLeftPct >= 38 ? (
+                <span
+                  className={`pixel-overhead-float font-pixel mb-0.5 text-[10px] font-black tracking-wider whitespace-nowrap ${
+                    isCurrentEncounter ? 'text-amber-300' : 'text-cyan-100'
+                  }`}
+                >
+                  {isCurrentEncounter ? `💬 ${locNpc.name.toUpperCase()}` : `! ${locNpc.name}`}
+                </span>
+              ) : null}
+              <AnimatedPortraitCanvas
+                baseSrc={locNpc.assetPath}
+                stripSrc={locNpc.animStripPath}
+                alt={locNpc.name}
+                frameMs={175}
+                className="w-28 h-35 sm:w-32 sm:h-40 object-contain object-bottom pixelated avatar-3d-pop"
+              />
+              <div className="pointer-events-none -mt-1 w-[52%] h-2.5 rounded-full bg-[#090d16]/45 blur-[1px]" />
+            </div>
+          );
+        })}
+
+        {/* Warm Golden Spotlight Fade as Player Steps Slowly Through the Built-In RUNWAY Theater Double Doors! */}
+        {phase === 'entering_runway' && venueWalkRatio > 0.74 ? (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-40 bg-amber-100"
+            style={{
+              opacity: Math.min(0.94, ((venueWalkRatio - 0.74) / 0.26) * 0.94),
+            }}
+          />
+        ) : null}
+
+        {/* Player Character Walking Past Answered NPCs & Stepping Slowly Into the Runway Hall */}
         <div
-          className={`absolute bottom-1.5 left-5 sm:left-14 z-20 flex flex-col items-center transition-transform duration-700 ${
-            isWalking ? 'translate-x-3' : 'translate-x-0'
-          }`}
+          className="absolute z-25 flex flex-col items-center will-change-transform"
+          style={{
+            left: `${playerStagePose.leftPct}%`,
+            bottom: `${playerStagePose.bottomPx}px`,
+            opacity: playerStagePose.opacity,
+            transform: `translate3d(-50%, 0, 0) scale(${playerStagePose.scale})`,
+          }}
         >
           {/* Active Aura Buffs Floating Borderlessly & Blinking Softly Above Head */}
-          {buffs.length > 0 ? (
+          {buffs.length > 0 && phase !== 'entering_runway' ? (
             <div className="pointer-events-none flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 mb-0.5 z-35 max-w-60">
               {buffs.map((b, bIdx) => {
                 const firingCarry = activeStep?.id === `carry_${b.id}`;
@@ -773,35 +1065,59 @@ export const SceneStreet = ({
             </div>
           ) : null}
 
+          {phase === 'entering_runway' ? (
+            <span className="pixel-overhead-float font-pixel mb-0.5 text-[11px] font-black tracking-wide text-amber-300 whitespace-nowrap z-35">
+              {venueWalkRatio <= 0
+                ? isVi
+                  ? '🚶 TẠM BIỆT! TIẾN TỚI CỔNG CATWALK...'
+                  : '🚶 WALKING ON TO RUNWAY GATE...'
+                : venueWalkRatio < 0.44
+                  ? isVi
+                    ? '🚶 CHẬM NHỊP BƯỚC TỚI THẢM ĐỎ...'
+                    : '🚶 SLOWING APPROACH TO RED CARPET...'
+                  : isVi
+                    ? '🎬 BƯỚC QUA CỔNG KHU CATWALK!'
+                    : '🎬 STEPPING THROUGH RUNWAY GATE!'}
+            </span>
+          ) : null}
+
           {phase === 'feedback' && lastFeedback ? (
             <span
-              className={`pixel-overhead-float font-pixel mb-0.5 text-[11px] font-black tracking-wide z-35 ${
-                lastFeedback.correct
-                  ? activeTally?.overdrive && finalSlam
-                    ? 'text-amber-300'
-                    : 'text-emerald-300'
-                  : 'text-rose-300'
+              className={`pixel-overhead-float font-pixel mb-0.5 text-[11px] font-black tracking-wide z-35 whitespace-nowrap ${
+                activeTally?.exponentialTriggered
+                  ? 'text-fuchsia-300'
+                  : activeTally?.absurdPenaltyTriggered
+                    ? 'text-orange-300'
+                    : lastFeedback.correct
+                      ? activeTally?.overdrive && finalSlam
+                        ? 'text-amber-300'
+                        : 'text-emerald-300'
+                      : 'text-pink-300'
               }`}
             >
-              {lastFeedback.correct
-                ? finalSlam
-                  ? lastFeedback.isOpenMode
-                    ? isVi
-                      ? `💬 HỢP VIBE! +${lastFeedback.auraDelta} SM`
-                      : `💬 VIBE MATCH! +${lastFeedback.auraDelta} AURA`
-                    : `${activeTally?.overdrive ? '🔥 OVERDRIVE! ' : '⚡ '}+${lastFeedback.auraDelta} ${auraUnit}`
-                  : locActiveStep
-                    ? `${locActiveStep.label}: ${locActiveStep.badgeText}`
-                    : isVi
-                      ? '⚡ ĐANG CỘNG DỒN...'
-                      : '⚡ TALLYING...'
-                : streakBrokeOnMiss
+              {activeTally?.exponentialTriggered
+                ? isVi
+                  ? `🌌 NỔ 3% CẤP SỐ MŨ! +${lastFeedback.auraDelta} SM`
+                  : `🌌 3% EXP JACKPOT! +${lastFeedback.auraDelta} AURA`
+                : activeTally?.absurdPenaltyTriggered
                   ? isVi
-                    ? `💔 ĐỨT CHUỖI! ${lastFeedback.auraDelta} SM`
-                    : `💔 STREAK BROKEN! ${lastFeedback.auraDelta} AURA`
-                  : isVi
-                    ? `💦 TRƯỢT! ${lastFeedback.auraDelta} SM`
-                    : `💦 MISS! ${lastFeedback.auraDelta} AURA`}
+                    ? `💢 ĐÚNG MÀ PHẠT VÔ LÝ! ${lastFeedback.auraDelta} SM`
+                    : `💢 UNFAIR TAX! ${lastFeedback.auraDelta} AURA`
+                  : lastFeedback.correct
+                    ? finalSlam
+                      ? lastFeedback.isOpenMode
+                        ? isVi
+                          ? `💬 HỢP VIBE! +${lastFeedback.auraDelta} SM`
+                          : `💬 VIBE MATCH! +${lastFeedback.auraDelta} AURA`
+                        : `${activeTally?.overdrive ? '🔥 OVERDRIVE! ' : '⚡ '}+${lastFeedback.auraDelta} ${auraUnit}`
+                      : locActiveStep
+                        ? `${locActiveStep.label}: ${locActiveStep.badgeText}`
+                        : isVi
+                          ? '⚡ ĐANG CỘNG DỒN...'
+                          : '⚡ TALLYING...'
+                    : isVi
+                      ? `💝 SAI NHƯNG +${lastFeedback.auraDelta} SM TÌNH THƯƠNG`
+                      : `💝 MISS! +${lastFeedback.auraDelta} PITY AURA`}
             </span>
           ) : null}
 
@@ -810,6 +1126,8 @@ export const SceneStreet = ({
             gender={gender}
             buffs={buffs}
             mode={isWalking ? 'walk' : 'idle_qtr'}
+            viewAngle={playerStagePose.viewAngle}
+            walkSpeed={playerStagePose.walkSpeed}
             size="md"
             empowerBurst={empowerBurstActive}
             slotLevels={displayedSlotLevels}
@@ -819,28 +1137,13 @@ export const SceneStreet = ({
           />
         </div>
 
-        {/* Animated Street NPC Performing Characteristic Action + Borderless Floating Name Above Head! */}
-        {!isWalking ? (
-          <div className="absolute bottom-0 right-4 sm:right-14 z-20 flex flex-col items-center">
-            <span
-              className="pixel-overhead-float font-pixel mb-0.5 text-[10px] font-black tracking-wider text-amber-300"
-              style={{ animationDelay: '450ms' }}
-            >
-              {currentNpc.name.toUpperCase()}
-            </span>
-            <AnimatedPortraitCanvas
-              baseSrc={currentNpc.assetPath}
-              stripSrc={currentNpc.animStripPath}
-              alt={currentNpc.name}
-              frameMs={175}
-              className="w-26 h-34 sm:w-30 sm:h-38 object-contain object-bottom pixelated avatar-3d-pop"
-            />
+        {phase === 'walking' ? (
+          <div className="pixel-overhead-float font-pixel absolute top-2.5 right-3 z-20 text-[11px] font-black text-amber-200 tracking-wider">
+            {isVi
+              ? `🚶 ĐANG DẠO PHỐ... TÌNH CỜ GẶP ${currentNpc.name.toUpperCase()}!`
+              : `🚶 STROLLING... SPOTTED ${currentNpc.name.toUpperCase()}!`}
           </div>
-        ) : (
-          <div className="pixel-overhead-float font-pixel absolute bottom-6 right-6 z-20 text-xs font-black text-amber-200 tracking-wider">
-            {isVi ? '🚶 ĐANG DẠO PHỐ...' : '🚶 STRUTTING...'}
-          </div>
-        )}
+        ) : null}
       </div>
 
       {/* ================= BALATRO [ +CSC/CHIPS ✖ ×CSN/MULT ] LEDGER & 5 UPGRADEABLE GARMENT JOKER CARDS ================= */}
@@ -958,11 +1261,11 @@ export const SceneStreet = ({
                         : 'EST.'}
                 </span>
                 <span className="block text-sm sm:text-base font-black leading-tight">
-                  {phase === 'feedback' && lastFeedback && !lastFeedback.correct
-                    ? `${lastFeedback.auraDelta}`
-                    : finalSlam && lastFeedback
+                  {finalSlam && lastFeedback
+                    ? lastFeedback.auraDelta >= 0
                       ? `+${lastFeedback.auraDelta}`
-                      : `+${Math.round(shownChips * shownMult)}`}
+                      : `${lastFeedback.auraDelta}`
+                    : `+${Math.round(shownChips * shownMult)}`}
                 </span>
               </div>
             </div>
@@ -1157,19 +1460,22 @@ export const SceneStreet = ({
         <div className="pixel-panel bg-white p-3.5 space-y-3">
           {/* 1. Pick NPC's Specialty Topic Buff (Strictly Restricted to Each NPC's True Domain!) */}
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-pixel text-[11px] font-black text-[#18181b]">
-                {isVi
-                  ? `1. SỞ TRƯỜNG CỦA ${currentNpc.name.toUpperCase()} `
-                  : `1. ${currentNpc.name.toUpperCase()}'S SPECIALTY `}
-                {primedInfo.synergyCount > 0 ? (
-                  <span className="text-cyan-700">
-                    {isVi
-                      ? `(⚡${primedInfo.synergyCount} ĐỒ HỢP GU)`
-                      : `(⚡${primedInfo.synergyCount} MATCHING GEAR)`}
-                  </span>
-                ) : null}
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="font-pixel text-[11px] font-black text-[#18181b]">
+                  {ui.streetSpecialtyHeader(currentNpc.name)}
+                  {primedInfo.synergyCount > 0 ? (
+                    <span className="text-cyan-700">
+                      {isVi
+                        ? `(⚡${primedInfo.synergyCount} ĐỒ HỢP GU)`
+                        : `(⚡${primedInfo.synergyCount})`}
+                    </span>
+                  ) : null}
+                </span>
+                <span className="font-pixel text-[9px] px-2 py-0.5 rounded-xs border border-[#18181b] bg-emerald-100 text-emerald-950 font-black">
+                  {ui.streetRegionBadge(`${regionMeta.flag} ${regionMeta.names[lang]}`)}
+                </span>
+              </div>
               <button
                 type="button"
                 onClick={() => {
@@ -1243,9 +1549,7 @@ export const SceneStreet = ({
           {/* 2. Choose Quiz Format */}
           <div className="space-y-1.5">
             <span className="font-pixel text-[11px] font-black text-[#18181b]">
-              {isVi
-                ? '2. CHỌN KIỂU HỎI & CƠ CHẾ TĂNG SỨC MẠNH'
-                : '2. PICK QUIZ MODE & POWER ENGINE'}
+              {ui.streetPickModeHeader}
             </span>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               {/* Option A: OPEN VIBE QUIZ */}
@@ -1263,16 +1567,14 @@ export const SceneStreet = ({
               >
                 <div className="flex items-center justify-between">
                   <span className="font-pixel text-xs font-black">
-                    {isVi ? '💬 QUIZ MỞ' : '💬 OPEN VIBE'}
+                    {ui.streetOpenModeTitle}
                   </span>
                   <span className="font-pixel text-[9px] px-1.5 py-0.5 rounded-xs bg-white/90 text-emerald-900 font-black">
                     {isVi ? 'AN TOÀN' : 'SAFE'}
                   </span>
                 </div>
                 <span className="font-pixel text-[10px] font-bold block mt-1 opacity-95">
-                  {isVi
-                    ? 'Đáp án mở • +16~26 SM • Giữ chuỗi & +1 Đồ'
-                    : 'No wrong choice • +16~26 Aura • Keeps streak & +1 Gear'}
+                  {ui.streetOpenModeDesc}
                 </span>
               </button>
 
@@ -1291,16 +1593,14 @@ export const SceneStreet = ({
               >
                 <div className="flex items-center justify-between">
                   <span className="font-pixel text-xs font-black">
-                    {isVi ? '⚡ ĐÚNG / SAI' : '⚡ TRUE / FALSE'}
+                    {ui.streetTfModeTitle}
                   </span>
                   <span className="font-pixel text-[9px] px-1.5 py-0.5 rounded-xs bg-amber-300 text-[#18181b] font-black">
-                    {isVi ? 'CSC × CSN' : 'CHIPS × MULT'}
+                    40% ×{csnLabel}
                   </span>
                 </div>
                 <span className="font-pixel text-[10px] font-bold block mt-1 opacity-95">
-                  {isVi
-                    ? '2 thẻ Đúng/Sai • +6d CSC, ×1.24ⁿ CSN & Rèn Đồ!'
-                    : '2 rapid cards • +6d Chips, ×1.24ⁿ Mult & Forge Gear!'}
+                  {ui.streetTfModeDesc}
                 </span>
               </button>
 
@@ -1319,27 +1619,27 @@ export const SceneStreet = ({
               >
                 <div className="flex items-center justify-between">
                   <span className="font-pixel text-xs font-black">
-                    {isVi ? '🎯 4 ĐÁP ÁN' : '🎯 4-CHOICE'}
+                    {ui.streetFactModeTitle}
                   </span>
                   <span className="font-pixel text-[9px] px-1.5 py-0.5 rounded-xs bg-amber-300 text-[#18181b] font-black">
-                    {isVi ? 'RÈN ×2 ĐỒ' : 'FORGE ×2'}
+                    {isVi ? 'KHÓ + 3% MŨ!' : '30S • 3% EXP!'}
                   </span>
                 </div>
                 <span className="font-pixel text-[10px] font-bold block mt-1 opacity-95">
-                  {isVi
-                    ? 'Đúng/Sai 4 chọn 1 • ×1.22~1.35ⁿ CSN cực đại!'
-                    : '4-choice trivia • ×1.22~1.35ⁿ max multiplier!'}
+                  {ui.streetFactModeDesc}
                 </span>
               </button>
             </div>
 
             {quizMode === 'fact' ? (
-              <div className="grid grid-cols-3 gap-1.5 pt-1">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-1">
                 {DIFFS.map((d) => {
                   const diffLabel = getLocalizedDifficulty(d, lang).toUpperCase();
                   const u1 = getBaseChipsForDifficulty(d, 'fact');
                   const q = getCsnRatioForMode(d, 'fact');
+                  const chance = getCsnBuffChancePercent(d, 'fact');
                   const active = selectedDiff === d;
+                  const isSuper = d === 'super_hard';
                   return (
                     <button
                       key={d}
@@ -1348,11 +1648,30 @@ export const SceneStreet = ({
                         sfx.click();
                         setSelectedDiff(d);
                       }}
-                      className={`rounded-xs border-2 border-[#18181b] py-1 px-2 text-center cursor-pointer font-pixel text-[10px] font-black ${
-                        active ? 'bg-amber-300 text-[#18181b]' : 'bg-white text-slate-700'
+                      className={`rounded-xs border-2 border-[#18181b] py-1.5 px-2 text-center cursor-pointer font-pixel text-[9px] sm:text-[10px] font-black ${
+                        active
+                          ? isSuper
+                            ? 'bg-fuchsia-600 text-amber-200 ring-2 ring-amber-300'
+                            : 'bg-amber-300 text-[#18181b]'
+                          : isSuper
+                            ? 'bg-fuchsia-50 text-fuchsia-950 hover:bg-fuchsia-100'
+                            : 'bg-white text-slate-700 hover:bg-amber-50'
                       }`}
                     >
-                      {diffLabel}: {u1} {cscLabel} • ×{q}ⁿ
+                      <span className="block">
+                        {isSuper ? `🌌 ${diffLabel}` : diffLabel} ({u1} {cscLabel})
+                      </span>
+                      <span className="block text-[8px] opacity-90">
+                        {isSuper
+                          ? isVi
+                            ? `×${q}ⁿ + 3% CẤP SỐ MŨ!`
+                            : `×${q}ⁿ + 3% EXP!`
+                          : chance < 100
+                            ? isVi
+                              ? `${chance}% tỉ lệ ×${q}ⁿ`
+                              : `${chance}% ×${q}ⁿ`
+                            : `100% ×${q}ⁿ CSN`}
+                      </span>
                     </button>
                   );
                 })}
@@ -1366,16 +1685,10 @@ export const SceneStreet = ({
             className="pixel-btn font-pixel w-full py-2.5 font-black text-xs sm:text-sm bg-emerald-400 hover:bg-emerald-300 text-[#18181b] cursor-pointer"
           >
             {quizMode === 'open'
-              ? isVi
-                ? '💬 MỞ CÂU HỎI VIBE (+SM AN TOÀN) →'
-                : '💬 OPEN VIBE CHECK (+SAFE AURA) →'
+              ? ui.streetDealOpenBtn
               : quizMode === 'true_false'
-                ? isVi
-                  ? `⚡ RÚT THẺ ĐÚNG / SAI 1/2 (BẬC ${comboStreak + 1}: ${previewCsc} CSC × ${previewCsn.toFixed(2)} CSN) →`
-                  : `⚡ DEAL TRUE / FALSE 1/2 (TIER ${comboStreak + 1}: ${previewCsc} CHIPS × ${previewCsn.toFixed(2)} MULT) →`
-                : isVi
-                  ? `🎯 RÚT CÂU HỎI (${DIFFICULTY_META[selectedDiff].timerSec}S • BẬC ${comboStreak + 1}) →`
-                  : `🎯 DEAL 4-CHOICE (${DIFFICULTY_META[selectedDiff].timerSec}S • TIER ${comboStreak + 1}) →`}
+                ? ui.streetDealTfBtn(30, comboStreak + 1)
+                : ui.streetDealFactBtn(DIFFICULTY_META[selectedDiff].timerSec, comboStreak + 1)}
           </button>
         </div>
       ) : null}
@@ -1452,7 +1765,8 @@ export const SceneStreet = ({
             <div className="flex items-center gap-1.5">
               {timeLeft >= 2 ? (
                 <span className="font-pixel hidden sm:inline-block px-2 py-0.5 rounded-xs border border-[#18181b] bg-[#009dff] text-white text-[9px] font-black">
-                  ⚡+{Math.min(8, Math.floor(timeLeft * 0.75))} {isVi ? 'TỐC ĐỘ' : 'SPEED'}
+                  ⚡+{Math.min(5, Math.max(1, Math.floor((timeLeft / 30) * 5.5)))}{' '}
+                  {ui.streetSpeedBadge}
                 </span>
               ) : null}
               <span
@@ -1477,12 +1791,12 @@ export const SceneStreet = ({
             {[
               {
                 val: true,
-                label: isVi ? '✅ ĐÚNG' : '✅ TRUE',
+                label: ui.streetTrueBtn,
                 idleBg: 'bg-emerald-300 hover:bg-emerald-200',
               },
               {
                 val: false,
-                label: isVi ? '❌ SAI' : '❌ FALSE',
+                label: ui.streetFalseBtn,
                 idleBg: 'bg-rose-300 hover:bg-rose-200',
               },
             ].map((btn) => {
@@ -1523,7 +1837,8 @@ export const SceneStreet = ({
             <div className="flex items-center gap-1.5">
               {timeLeft >= 2 ? (
                 <span className="font-pixel hidden sm:inline-block px-2 py-0.5 rounded-xs border border-[#18181b] bg-[#009dff] text-white text-[9px] font-black">
-                  ⚡+{Math.min(8, Math.floor(timeLeft * 0.75))} {isVi ? 'TỐC ĐỘ' : 'SPEED'}
+                  ⚡+{Math.min(5, Math.max(1, Math.floor((timeLeft / 30) * 5.5)))}{' '}
+                  {ui.streetSpeedBadge}
                 </span>
               ) : null}
               <span
@@ -1578,37 +1893,52 @@ export const SceneStreet = ({
       {phase === 'feedback' && lastFeedback ? (
         <div
           className={`pixel-panel p-3.5 space-y-2.5 ${
-            lastFeedback.correct
-              ? activeTally?.overdrive && finalSlam
-                ? 'bg-amber-100'
-                : 'bg-emerald-100'
-              : 'bg-rose-100'
+            activeTally?.exponentialTriggered
+              ? 'bg-fuchsia-100'
+              : activeTally?.absurdPenaltyTriggered
+                ? 'bg-orange-100'
+                : lastFeedback.correct
+                  ? activeTally?.overdrive && finalSlam
+                    ? 'bg-amber-100'
+                    : 'bg-emerald-100'
+                  : 'bg-pink-100'
           }`}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="font-pixel text-xs sm:text-sm font-black text-[#18181b]">
-                {lastFeedback.isOpenMode
+                {activeTally?.exponentialTriggered
                   ? isVi
-                    ? '💬 VIBE CỘNG NHẸ & RÈN ĐỒ!'
-                    : '💬 VIBE BOOST & GEAR POLISHED!'
-                  : lastFeedback.correct
-                    ? activeTally?.overdrive
+                    ? '🌌 NỔ HŨ 3% CẤP SỐ MŨ SIÊU KHÓ!'
+                    : '🌌 3% EXPONENTIAL POWER JACKPOT!'
+                  : activeTally?.absurdPenaltyTriggered
+                    ? isVi
+                      ? '💢 TRẢ LỜI ĐÚNG... NHƯNG BỊ TRỪ ĐIỂM VÔ LÝ!'
+                      : '💢 RIGHT ANSWER... BUT UNFAIRLY FINED!'
+                    : lastFeedback.isOpenMode
                       ? isVi
-                        ? `🔥 CHUỖI BẬC ${comboStreak} OVERDRIVE!`
-                        : `🔥 TIER ${comboStreak} OVERDRIVE!`
-                      : isVi
-                        ? '⚡ NỔ ĐIỂM & NÂNG CẤP ĐỒ!'
-                        : '⚡ AURA BURST & GEAR FORGED!'
-                    : streakBrokeOnMiss
-                      ? isVi
-                        ? '💔 ĐỨT CHUỖI CSC×CSN!'
-                        : '💔 STREAK BROKEN!'
-                      : isVi
-                        ? '💨 TRẢ LỜI SAI!'
-                        : '💨 WRONG ANSWER!'}
+                        ? '💬 VIBE CỘNG NHẸ & RÈN ĐỒ!'
+                        : '💬 VIBE BOOST & GEAR POLISHED!'
+                      : lastFeedback.correct
+                        ? activeTally?.overdrive
+                          ? isVi
+                            ? `🔥 CHUỖI BẬC ${comboStreak} OVERDRIVE!`
+                            : `🔥 TIER ${comboStreak} OVERDRIVE!`
+                          : isVi
+                            ? '⚡ ĐÁP ÁN ĐÚNG & RÈN ĐỒ!'
+                            : '⚡ RIGHT ANSWER & GEAR FORGED!'
+                        : streakBrokeOnMiss
+                          ? isVi
+                            ? `💔 ĐỨT CHUỖI — NHẬN +${lastFeedback.auraDelta} SM ĐIỂM TÌNH THƯƠNG!`
+                            : `💔 STREAK BROKEN — +${lastFeedback.auraDelta} PITY POINTS!`
+                          : isVi
+                            ? `💝 TRẢ LỜI SAI — NHẬN +${lastFeedback.auraDelta} SM ĐIỂM TÌNH THƯƠNG!`
+                            : `💝 WRONG ANSWER — +${lastFeedback.auraDelta} PITY POINTS!`}
               </span>
-              {lastFeedback.correct && activeTally && !lastFeedback.isOpenMode ? (
+              {lastFeedback.correct &&
+              activeTally &&
+              !lastFeedback.isOpenMode &&
+              !activeTally.absurdPenaltyTriggered ? (
                 <span className="font-pixel px-2 py-0.5 rounded-xs border border-[#18181b] bg-[#151926] text-white text-[10px] font-black">
                   <span className="text-[#38bdf8]">
                     {activeTally.finalChips} {cscLabel}
@@ -1649,7 +1979,13 @@ export const SceneStreet = ({
             </div>
           </div>
 
-          {lastFeedback.correct && activeTally && activeTally.steps.length > 0 ? (
+          {activeTally?.twistReasonVi || activeTally?.twistReasonEn ? (
+            <p className="rounded-xs bg-white/90 border-2 border-[#18181b] px-2.5 py-1.5 text-xs font-bold text-[#18181b]">
+              🎭 {isVi ? activeTally.twistReasonVi : activeTally.twistReasonEn}
+            </p>
+          ) : null}
+
+          {activeTally && activeTally.steps.length > 0 ? (
             <div className="flex flex-wrap gap-1">
               {activeTally.steps.map((s) => {
                 const locS = localizeTallyStep(s, lang);
@@ -1684,8 +2020,8 @@ export const SceneStreet = ({
                 className="sm:col-span-8 pixel-btn font-pixel py-2.5 px-3 font-black text-xs bg-[#fe5f55] hover:bg-rose-400 text-white cursor-pointer"
               >
                 {isVi
-                  ? `🔥 RÚT TIẾP THẺ 2/2 (ĐẨY BẬC ${comboStreak + 1}: +${12 + comboStreak * 6} CSC × ${Math.pow(1.24, comboStreak).toFixed(2)} CSN) →`
-                  : `🔥 DEAL CARD 2/2 (PUSH TIER ${comboStreak + 1}: +${12 + comboStreak * 6} CHIPS × ${Math.pow(1.24, comboStreak).toFixed(2)} MULT) →`}
+                  ? `🔥 RÚT TIẾP THẺ 2/2 (ĐẨY BẬC ${comboStreak + 1}: +${6 + comboStreak * 2} CSC × ${Math.pow(1.14, comboStreak).toFixed(2)} CSN) →`
+                  : `🔥 DEAL CARD 2/2 (PUSH TIER ${comboStreak + 1}: +${6 + comboStreak * 2} CHIPS × ${Math.pow(1.14, comboStreak).toFixed(2)} MULT) →`}
               </button>
               <button
                 type="button"
@@ -1701,13 +2037,9 @@ export const SceneStreet = ({
               onClick={handleAdvanceStop}
               className="pixel-btn font-pixel w-full py-2.5 font-black text-xs sm:text-sm bg-[#18181b] hover:bg-slate-800 text-amber-300 cursor-pointer"
             >
-              {npcIndex + 1 < STREET_NPCS.length
-                ? isVi
-                  ? `SANG TRẠM ${npcIndex + 2}/${STREET_NPCS.length} →`
-                  : `NEXT STOP ${npcIndex + 2}/${STREET_NPCS.length} →`
-                : isVi
-                  ? '🎬 BƯỚC LÊN SÀN CATWALK →'
-                  : '🎬 HIT THE CATWALK →'}
+              {npcIndex + 1 < encounterNpcs.length
+                ? ui.streetNextStopBtn(npcIndex + 2, encounterNpcs.length)
+                : ui.streetEnterRunwayBtn}
             </button>
           )}
         </div>

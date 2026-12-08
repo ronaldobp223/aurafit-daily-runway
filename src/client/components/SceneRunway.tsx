@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { COFFEE_FEE_COST } from '../../shared/gameEngine';
 import {
   getLocalizedItem,
@@ -198,7 +198,7 @@ export const SceneRunway = ({
   onShare,
   onPlayAgain,
 }: SceneRunwayProps) => {
-  const { lang, isVi } = useLanguage();
+  const { lang, isVi, langMeta, ui } = useLanguage();
   const [visibleRoundIdx, setVisibleRoundIdx] = useState(0);
   const [stagePhase, setStagePhase] = useState<StagePhase>('parade');
   const [paradeStep, setParadeStep] = useState(0);
@@ -217,8 +217,6 @@ export const SceneRunway = ({
   const [note, setNote] = useState('');
   const [shareStatus, setShareStatus] = useState<string | null>(null);
   const [shareError, setShareError] = useState<string | null>(null);
-
-  const autoCommittedR1ElimRef = useRef(false);
 
   const activeResult = committedResult ?? previewRound1;
   const awaitingIntervention = committedResult === null;
@@ -385,15 +383,6 @@ export const SceneRunway = ({
     ) {
       sfx.fanfare();
     }
-    if (
-      visibleRoundIdx === 0 &&
-      awaitingIntervention &&
-      playerEliminatedR1 &&
-      !autoCommittedR1ElimRef.current
-    ) {
-      autoCommittedR1ElimRef.current = true;
-      void onCommitIntervention('none');
-    }
   };
 
   const skipToResults = () => {
@@ -401,9 +390,9 @@ export const SceneRunway = ({
     finalizeRoundResults();
   };
 
-  // Phase 1: Live Catwalk Parade Waves -> Auto-transition to 3-Judge Council
+  // Phase 1: Live Catwalk Parade Waves -> Auto-transition to 3-Judge Council (waits until Round 1 Gate choice is made!)
   useEffect(() => {
-    if (stagePhase !== 'parade') return;
+    if (awaitingIntervention || stagePhase !== 'parade') return;
     const t1 = setTimeout(() => {
       setParadeStep(1);
     }, 1300);
@@ -421,11 +410,11 @@ export const SceneRunway = ({
       clearTimeout(t2);
       clearTimeout(t3);
     };
-  }, [stagePhase, visibleRoundIdx, walkKey]);
+  }, [awaitingIntervention, stagePhase, visibleRoundIdx, walkKey]);
 
   // Phase 2: Rhythmic Per-Judge Typewriter Speech Cadence (Judge 1 -> Judge 2 -> Judge 3)
   useEffect(() => {
-    if (stagePhase !== 'judging') return;
+    if (awaitingIntervention || stagePhase !== 'judging') return;
 
     const cadence = JUDGE_SPEECH_CADENCE[activeSpeakingJudge.id] ?? { hz: 420, ms: 28 };
 
@@ -468,20 +457,12 @@ export const SceneRunway = ({
         ) {
           sfx.fanfare();
         }
-        if (
-          visibleRoundIdx === 0 &&
-          awaitingIntervention &&
-          playerEliminatedR1 &&
-          !autoCommittedR1ElimRef.current
-        ) {
-          autoCommittedR1ElimRef.current = true;
-          void onCommitIntervention('none');
-        }
       }
     }, 760);
 
     return () => clearTimeout(nextTimer);
   }, [
+    awaitingIntervention,
     stagePhase,
     speakingJudgeIdx,
     typedCount,
@@ -490,9 +471,6 @@ export const SceneRunway = ({
     activeSpeakingVerdict.judgeDelta,
     visibleRoundIdx,
     committedResult,
-    awaitingIntervention,
-    playerEliminatedR1,
-    onCommitIntervention,
   ]);
 
   const handleSpeechBoxTap = () => {
@@ -514,7 +492,7 @@ export const SceneRunway = ({
   const handleChooseAction = async (action: InterventionAction) => {
     sfx.click();
     await onCommitIntervention(action);
-    startRound(1);
+    startRound(0);
   };
 
   const handlePickMysteryChest = async (chestIdx: 0 | 1 | 2) => {
@@ -547,6 +525,11 @@ export const SceneRunway = ({
     }
   };
 
+  const round1PanelJudges = activeResult.rounds[0].judges ?? [
+    activeResult.rounds[0].judge,
+    dailyTheme.judges[1],
+    dailyTheme.judges[2],
+  ];
   const round2PanelJudges = activeResult.rounds[1].judges ?? [
     activeResult.rounds[1].judge,
     dailyTheme.judges[1],
@@ -557,6 +540,7 @@ export const SceneRunway = ({
     dailyTheme.judges[2],
     dailyTheme.judges[0],
   ];
+  const locStage1Memo = getLocalizedMemo(dailyTheme.stage1Memo, lang);
   const locRound2Amendment = getLocalizedMemo(dailyTheme.round2Amendment, lang);
 
   const stageTrio = stagePhase === 'parade' ? currentParadeTrio : judgedTrio;
@@ -564,10 +548,11 @@ export const SceneRunway = ({
     stagePhase === 'parade' && paradeStep < 2 ? 'catwalk_strut' : 'catwalk_pose';
 
   const isPlayerMatchOverHere =
+    !awaitingIntervention &&
     stagePhase === 'results' &&
     ((visibleRoundIdx === 0 && playerEliminatedR1) ||
       (visibleRoundIdx === 1 && playerEliminatedR2) ||
-      (visibleRoundIdx === 2 && !awaitingIntervention));
+      visibleRoundIdx === 2);
 
   const displayCenterOverheadText = (): { text: string; colorClass: string } => {
     const locCenterName = stageTrio.center.isPlayer
@@ -638,6 +623,245 @@ export const SceneRunway = ({
   const chosenChestItem = claimedChests?.chosen.item
     ? getLocalizedItem(claimedChests.chosen.item, lang)
     : null;
+
+  // ROUND 1 BACKSTAGE GATE CHECK-IN: CHOOSE WHETHER TO BRIBE RIGHT BEFORE ENTERING ROUND 1!
+  if (awaitingIntervention) {
+    const r1LeadJudge = getLocalizedJudge(round1PanelJudges[0], lang);
+    return (
+      <div className="flex flex-col gap-2.5 w-full max-w-4xl mx-auto">
+        <div className="pixel-panel-sm bg-[#111827] text-white px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="font-pixel text-[10px] font-black px-2 py-0.5 rounded-xs bg-amber-300 text-[#18181b]">
+              {ui.runwayGateBadge}
+            </span>
+            <span className="font-pixel text-[10px] font-bold text-cyan-200">
+              {ui.runwayGateSubtitle}
+            </span>
+          </div>
+          <div className="flex items-center gap-2 font-pixel text-[11px] font-black">
+            <span className="px-2 py-0.5 rounded-xs bg-purple-900/90 border border-purple-300 text-purple-100">
+              ✨ {currentAura} {langMeta.auraUnit}
+            </span>
+            <span className="px-2 py-0.5 rounded-xs bg-amber-300 border border-[#18181b] text-[#18181b]">
+              💰 {availableCoinsForBribe}C
+            </span>
+          </div>
+        </div>
+
+        <div className="pixel-panel relative bg-[#090d16] text-white p-3.5 sm:p-4 overflow-hidden space-y-3">
+          <OptionalImg
+            src="/assets/backgrounds/runway_catwalk_persp.png"
+            alt="Backstage Runway Curtain"
+            className="absolute inset-0 w-full h-full object-cover object-center opacity-28 pointer-events-none pixelated"
+            fallback={null}
+          />
+
+          <div className="relative z-10 grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
+            {/* Player Character Ready at the Runway Gate */}
+            <div className="md:col-span-4 rounded-sm border-2 border-amber-300/60 bg-[#111827]/90 p-2.5 flex flex-col items-center text-center">
+              <span className="font-pixel text-[10px] font-black text-amber-300 mb-1">
+                {isVi ? '✨ BỘ CÁNH CỦA BẠN TẠI CỔNG' : '✨ YOUR LOOK AT THE GATE'}
+              </span>
+              <Avatar2D
+                equipped={equipped}
+                gender={gender}
+                buffs={buffs}
+                mode="catwalk_pose"
+                size="md"
+                empowerBurst={true}
+                slotLevels={activeResult.slotLevels}
+                slotElements={activeResult.slotElements}
+              />
+              <p className="font-pixel text-[9px] text-cyan-200 mt-1">
+                {isVi
+                  ? '11 thí sinh tranh 7 vé vào Bán kết'
+                  : '11 contestants competing for 7 Semi-Final spots'}
+              </p>
+            </div>
+
+            {/* Round 1 Panel Preview & Directive Memo */}
+            <div className="md:col-span-8 space-y-2.5">
+              <div className="rounded-sm border-2 border-amber-300 bg-[#1e1b4b]/95 p-2.5 space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <span className="font-pixel text-[10px] sm:text-xs font-black text-amber-300">
+                    {isVi
+                      ? '⚖️ HỘI ĐỒNG 3 GIÁM KHẢO VÒNG 1 ĐANG NGỒI TRONG KHÁN PHÒNG:'
+                      : '⚖️ ROUND 1 3-JUDGE PANEL WAITING ON STAGE:'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      sfx.click();
+                      setShowIntervHelp((v) => !v);
+                    }}
+                    className="pixel-btn font-pixel px-2 py-0.5 bg-amber-300 hover:bg-amber-200 text-[#18181b] text-[9px] font-black cursor-pointer"
+                  >
+                    {isVi ? '📜 SOI TÍNH CÁCH GK ⓘ' : '📜 JUDGE HINTS ⓘ'}
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-3 gap-1.5">
+                  {round1PanelJudges.map((judge, idx) => {
+                    const locJ = getLocalizedJudge(judge, lang);
+                    return (
+                      <div
+                        key={judge.id}
+                        className={`rounded-xs border p-1.5 flex items-center gap-1.5 ${
+                          idx === 0
+                            ? 'border-amber-300 bg-indigo-950 shadow-[0_0_10px_rgba(253,224,71,0.28)]'
+                            : 'border-slate-600 bg-slate-900/90'
+                        }`}
+                      >
+                        <div className="w-9 h-11 shrink-0 rounded-xs border border-amber-300/60 bg-[#090d16] overflow-hidden">
+                          <AnimatedPortraitCanvas
+                            baseSrc={judge.assetPath}
+                            stripSrc={getJudgeStripPath(judge.assetPath)}
+                            alt={locJ.name}
+                            isSpeaking={false}
+                          />
+                        </div>
+                        <div className="min-w-0">
+                          <span className="block font-pixel text-[8px] font-black text-amber-300">
+                            {idx === 0
+                              ? isVi
+                                ? '★ CHỦ TỊCH V1'
+                                : '★ R1 CHAIR'
+                              : isVi
+                                ? `GHẾ #${idx + 1}`
+                                : `SEAT #${idx + 1}`}
+                          </span>
+                          <p className="font-pixel text-[9px] sm:text-[10px] font-black text-white truncate">
+                            {locJ.name}
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="rounded-xs bg-[#090d16]/90 border border-amber-200/40 px-2.5 py-1.5 text-[11px] text-amber-100">
+                  <strong className="font-pixel text-amber-300 mr-1">
+                    {isVi ? '📋 Chỉ thị Vòng 1:' : '📋 Stage 1 Memo:'}
+                  </strong>
+                  {locStage1Memo.text}
+                </div>
+
+                {showIntervHelp ? (
+                  <div className="rounded-xs bg-amber-100 border-2 border-[#18181b] px-2.5 py-2 text-[11px] text-[#18181b] space-y-1">
+                    <p className="font-black text-indigo-950">
+                      {isVi
+                        ? `💡 Chủ tịch Vòng 1 (${r1LeadJudge.name}) là người trực tiếp nhận Đút lót / Kháng cáo / Đổ lỗi:`
+                        : `💡 Round 1 Chair (${r1LeadJudge.name}) directly evaluates your Bribe / Appeal / Blame:`}
+                    </p>
+                    {round1PanelJudges.map((j) => {
+                      const lj = getLocalizedJudge(j, lang);
+                      return (
+                        <p key={j.id}>
+                          <strong>{lj.name}:</strong> {lj.hintText}
+                        </p>
+                      );
+                    })}
+                  </div>
+                ) : null}
+              </div>
+
+              {/* PRE-ROUND-1 BRIBE OR FAIR PLAY DECISION PANEL */}
+              <div className="rounded-sm border-2 border-[#18181b] bg-[#fffbeb] text-[#18181b] p-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-1">
+                  <h3 className="font-pixel text-xs font-black text-[#18181b]">
+                    {ui.runwayGatePrompt}
+                  </h3>
+                  <span className="font-pixel text-[9px] font-bold text-indigo-800">
+                    {isVi
+                      ? `Chủ tịch nhận: ${r1LeadJudge.name}`
+                      : `Chair: ${r1LeadJudge.name}`}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={busy || availableCoinsForBribe < COFFEE_FEE_COST}
+                    onClick={() => void handleChooseAction('coffee_fee')}
+                    className="pixel-btn bg-amber-200 hover:bg-amber-300 py-2.5 px-3 text-left cursor-pointer disabled:opacity-50 flex items-center justify-between gap-2"
+                  >
+                    <div>
+                      <span className="font-pixel text-xs font-black text-amber-950 block">
+                        {ui.runwayBribeBtn}
+                      </span>
+                      <span className="text-[11px] font-bold text-slate-800">
+                        {ui.runwayBribeDesc}
+                      </span>
+                    </div>
+                    <span className="font-pixel text-xs font-black px-2 py-1 rounded-xs bg-[#18181b] text-amber-300 shrink-0">
+                      -{COFFEE_FEE_COST}C
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleChooseAction('none')}
+                    className="pixel-btn bg-emerald-300 hover:bg-emerald-200 py-2.5 px-3 text-left cursor-pointer flex items-center justify-between gap-2"
+                  >
+                    <div>
+                      <span className="font-pixel text-xs font-black text-[#18181b] block">
+                        {ui.runwayNoBribeBtn}
+                      </span>
+                      <span className="text-[11px] font-bold text-slate-800">
+                        {ui.runwayNoBribeDesc}
+                      </span>
+                    </div>
+                    <span className="font-pixel text-xs font-black px-2 py-1 rounded-xs bg-white border border-[#18181b] text-[#18181b] shrink-0">
+                      0C
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleChooseAction('appeal')}
+                    className="pixel-btn bg-indigo-100 hover:bg-indigo-200 py-2 px-3 text-left cursor-pointer flex items-center justify-between gap-2"
+                  >
+                    <div>
+                      <span className="font-pixel text-[11px] font-black text-indigo-950 block">
+                        {ui.runwayAppealBtn}
+                      </span>
+                      <span className="text-[10px] font-bold text-slate-700">
+                        {ui.runwayAppealDesc}
+                      </span>
+                    </div>
+                    <span className="font-pixel text-[10px] font-black text-indigo-900 shrink-0">
+                      0C
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={busy || currentAura < 15}
+                    onClick={() => void handleChooseAction('blame_opponent')}
+                    className="pixel-btn bg-rose-100 hover:bg-rose-200 py-2 px-3 text-left cursor-pointer disabled:opacity-50 flex items-center justify-between gap-2"
+                  >
+                    <div>
+                      <span className="font-pixel text-[11px] font-black text-rose-950 block">
+                        {ui.runwayBlameBtn}
+                      </span>
+                      <span className="text-[10px] font-bold text-slate-700">
+                        {ui.runwayBlameDesc}
+                      </span>
+                    </div>
+                    <span className="font-pixel text-[10px] font-black text-rose-900 shrink-0">
+                      -15✨
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-2.5 w-full max-w-4xl mx-auto">
@@ -1181,117 +1405,27 @@ export const SceneRunway = ({
         </div>
       ) : null}
 
-      {/* ROUND 1 SURVIVOR -> ROUND 2 INTERMISSION STRATEGY BAR */}
+      {/* ROUND 1 SURVIVOR -> ADVANCE TO ROUND 2 SEMI-FINAL (TOP 7) */}
       {stagePhase === 'results' &&
       visibleRoundIdx === 0 &&
-      !playerEliminatedR1 &&
-      awaitingIntervention ? (
-        <div className="pixel-panel bg-[#fffbeb] p-3.5 space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+      !awaitingIntervention &&
+      !playerEliminatedR1 ? (
+        <div className="pixel-panel bg-[#fffbeb] p-3.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-0.5">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="font-pixel px-2 py-0.5 rounded-xs bg-emerald-600 text-white text-[10px] font-black">
-                {isVi ? '🎉 LỌT TOP 7 VÀO VÒNG 2!' : '🎉 TOP 7! ROUND 2 NEXT'}
+                {isVi ? '🎉 LỌT TOP 7 VÀO BÁN KẾT VÒNG 2!' : '🎉 TOP 7! ADVANCING TO ROUND 2'}
               </span>
               <span className="text-xs font-black text-[#18181b]">
                 {isVi ? '3 Giám khảo Bán kết:' : 'Round 2 Panel:'}{' '}
                 {round2PanelJudges.map((j) => getLocalizedJudge(j, lang).name).join(' • ')}
               </span>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                sfx.click();
-                setShowIntervHelp((v) => !v);
-              }}
-              className="pixel-btn font-pixel px-2 py-0.5 bg-white text-[#18181b] text-[10px] font-black cursor-pointer"
-            >
-              {isVi ? '📜 LUẬT BỔ SUNG & MẸO ⓘ' : '📜 AMENDMENT & TIPS ⓘ'}
-            </button>
+            <p className="text-[11px] text-slate-700">
+              <strong>{isVi ? 'Luật bổ sung Vòng 2:' : 'Round 2 Amendment:'}</strong>{' '}
+              {locRound2Amendment.text}
+            </p>
           </div>
-
-          {showIntervHelp ? (
-            <div className="rounded-xs bg-amber-100 border border-[#18181b] px-2.5 py-1.5 text-[11px] text-[#18181b] space-y-1">
-              <p>
-                <strong>{isVi ? 'Luật bổ sung Vòng 2:' : 'Round 2 Amendment:'}</strong>{' '}
-                {locRound2Amendment.text}
-              </p>
-              {round2PanelJudges.map((j) => {
-                const lj = getLocalizedJudge(j, lang);
-                return (
-                  <p key={j.id}>
-                    <strong>{lj.name}:</strong> {lj.hintText}
-                  </p>
-                );
-              })}
-            </div>
-          ) : null}
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void handleChooseAction('appeal')}
-              className="pixel-btn bg-indigo-100 hover:bg-indigo-200 py-2.5 px-2 text-center cursor-pointer"
-            >
-              <span className="font-pixel text-xs font-black text-indigo-950 block">
-                {isVi ? '📜 KHÁNG CÁO' : '📜 APPEAL'}
-              </span>
-              <span className="font-pixel text-[10px] font-bold text-slate-700">
-                {isVi ? 'MIỄN PHÍ • ĐẤU LÝ' : 'FREE • QUIZ FLEX'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              disabled={busy || availableCoinsForBribe < COFFEE_FEE_COST}
-              onClick={() => void handleChooseAction('coffee_fee')}
-              className="pixel-btn bg-amber-100 hover:bg-amber-200 py-2.5 px-2 text-center cursor-pointer disabled:opacity-50"
-            >
-              <span className="font-pixel text-xs font-black text-amber-950 block">
-                {isVi ? '☕ MỜI CÀ PHÊ' : '☕ BRIBE'}
-              </span>
-              <span className="font-pixel text-[10px] font-bold text-slate-700">
-                -{COFFEE_FEE_COST}C
-              </span>
-            </button>
-
-            <button
-              type="button"
-              disabled={busy || currentAura < 15}
-              onClick={() => void handleChooseAction('blame_opponent')}
-              className="pixel-btn bg-rose-100 hover:bg-rose-200 py-2.5 px-2 text-center cursor-pointer disabled:opacity-50"
-            >
-              <span className="font-pixel text-xs font-black text-rose-950 block">
-                {isVi ? '👉 ĐỔ LỖI' : '👉 BLAME'}
-              </span>
-              <span className="font-pixel text-[10px] font-bold text-slate-700">
-                {isVi ? '-15✨ MÁCH LẺO' : '-15✨ GOSSIP'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void handleChooseAction('none')}
-              className="pixel-btn bg-emerald-300 hover:bg-emerald-200 py-2.5 px-2 text-center cursor-pointer"
-            >
-              <span className="font-pixel text-xs font-black text-[#18181b] block">
-                {isVi ? '🎬 VÀO VÒNG 2 →' : '🎬 ENTER ROUND 2 →'}
-              </span>
-              <span className="font-pixel text-[10px] font-bold text-slate-800">
-                {isVi ? 'AN TOÀN • 0 PHÍ' : 'SAFE • 0 COST'}
-              </span>
-            </button>
-          </div>
-        </div>
-      ) : null}
-
-      {/* REVISITING ROUND 1 AFTER ALREADY COMMITTED (WHEN PLAYER SURVIVED R1) */}
-      {stagePhase === 'results' &&
-      visibleRoundIdx === 0 &&
-      !awaitingIntervention &&
-      !playerEliminatedR1 ? (
-        <div className="flex justify-end">
           <button
             type="button"
             onClick={() => {
@@ -1300,7 +1434,7 @@ export const SceneRunway = ({
             }}
             className="pixel-btn font-pixel px-4 py-2.5 bg-emerald-400 hover:bg-emerald-300 text-[#18181b] text-xs font-black cursor-pointer"
           >
-            {isVi ? '🎬 TIẾP TỤC SANG BÁN KẾT VÒNG 2 (TOP 7) →' : '🎬 CONTINUE TO ROUND 2 (TOP 7) →'}
+            {isVi ? '🎬 BƯỚC VÀO BÁN KẾT VÒNG 2 (TOP 7) →' : '🎬 ENTER ROUND 2 SEMI-FINAL (TOP 7) →'}
           </button>
         </div>
       ) : null}
@@ -1590,7 +1724,7 @@ export const SceneRunway = ({
                     }}
                     className="pixel-btn font-pixel flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-black cursor-pointer"
                   >
-                    {isVi ? '🔄 CÀY TIẾP (PHÒNG GƯƠNG)' : '🔄 GRIND AGAIN (MIRROR)'}
+                    {ui.runwayPlayAgainBtn}
                   </button>
                 </div>
               </div>

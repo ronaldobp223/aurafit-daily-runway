@@ -29,17 +29,48 @@ export const WoodenWardrobeOverlay = ({
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const ownedSet = new Set(unlockedItemIds);
 
-  const ownedHats = getItemsBySlot('head').filter(
-    (i) => ownedSet.has(i.id) && i.id !== 'head_daily_messy' && i.id !== 'head_daily_bob'
+  const pickCabinetSlice = (items: FashionItem[], equippedId: string, maxCount: number): FashionItem[] => {
+    if (items.length <= maxCount) return items;
+    const eqIdx = items.findIndex((i) => i.id === equippedId);
+    if (eqIdx === -1 || eqIdx < maxCount) return items.slice(0, maxCount);
+    return [...items.slice(0, maxCount - 1), items[eqIdx]!];
+  };
+
+  const ownedHats = pickCabinetSlice(
+    getItemsBySlot('head').filter(
+      (i) => ownedSet.has(i.id) && i.id !== 'head_daily_messy' && i.id !== 'head_daily_bob'
+    ),
+    equipped.head,
+    9
   );
-  const ownedTops = getItemsBySlot('top').filter((i) => ownedSet.has(i.id));
-  const ownedBottoms = getItemsBySlot('bottom').filter((i) => ownedSet.has(i.id));
-  const ownedShoes = getItemsBySlot('shoes').filter((i) => ownedSet.has(i.id));
-  const ownedAccs = getItemsBySlot('accessory').filter((i) => ownedSet.has(i.id));
+  const ownedTops = pickCabinetSlice(
+    getItemsBySlot('top').filter((i) => ownedSet.has(i.id)),
+    equipped.top,
+    12
+  );
+  const ownedBottoms = pickCabinetSlice(
+    getItemsBySlot('bottom').filter((i) => ownedSet.has(i.id)),
+    equipped.bottom,
+    10
+  );
+  const ownedShoes = pickCabinetSlice(
+    getItemsBySlot('shoes').filter((i) => ownedSet.has(i.id)),
+    equipped.shoes,
+    10
+  );
+  const ownedAccs = pickCabinetSlice(
+    getItemsBySlot('accessory').filter((i) => ownedSet.has(i.id)),
+    equipped.accessory,
+    8
+  );
 
   const tipFor = (item: FashionItem) => {
     const loc = getLocalizedItem(item, lang);
-    return isVi ? `${loc.name} — Bấm để mặc` : `${loc.name} — Click to wear`;
+    return isVi
+      ? `${loc.name} — Bấm để mặc`
+      : lang === 'zh'
+        ? `${loc.name} — 点击穿戴`
+        : `${loc.name} — Click to wear`;
   };
 
   const hoveredItem = [

@@ -10,11 +10,13 @@ import type {
   ItemSlot,
   OutfitSlotElements,
   OutfitUpgradeLevels,
+  StyleTag,
 } from '../../shared/types';
 import { OptionalImg } from './OptionalImg';
 import { PixelCharacterCanvas } from './PixelCharacterCanvas';
 import type { CharacterViewAngle, PixelMotionMode } from './PixelCharacterCanvas';
 import { PixelDualPlaneSwarm } from './PixelSwarmVfx';
+import type { OutfitAuraTheme } from './PixelSwarmVfx';
 
 export type AvatarMotionMode = PixelMotionMode;
 
@@ -24,6 +26,7 @@ type Avatar2DProps = {
   buffs?: AuraBuff[];
   mode?: AvatarMotionMode;
   viewAngle?: CharacterViewAngle | undefined;
+  walkSpeed?: number | undefined;
   size?: 'sm' | 'md' | 'lg' | 'xl' | 'fill';
   empowerBurst?: boolean;
   floorReflection?: boolean;
@@ -46,7 +49,8 @@ const renderSlotElementShroud = (
   lv: number,
   elem: GarmentElement | undefined
 ) => {
-  if (lv < 2 || !elem) return null;
+  // 'neon' is rendered dynamically in 3D by drawBodyEnvelopingNeonStreams in PixelSwarmVfx!
+  if (lv < 2 || !elem || elem === 'neon') return null;
   const meta = ELEMENT_META[elem];
   const mask = SLOT_ELEMENT_MASK[slot];
   return (
@@ -71,12 +75,154 @@ const renderSlotElementShroud = (
   );
 };
 
+const STYLE_TO_AURA_THEME: Record<StyleTag, OutfitAuraTheme> = {
+  cyber: 'cyber_neon',
+  cozy: 'cozy_blossom',
+  elegant: 'elegant_regal',
+  hiphop: 'hiphop_street',
+  y2k: 'y2k_idol',
+  vintage: 'vintage_retro',
+  avant_garde: 'avant_prism',
+  daily: 'daily_breeze',
+};
+
+const isVibrantPaletteHex = (hex: string): boolean => {
+  const clean = hex.replace('#', '');
+  if (clean.length !== 6) return false;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  const maxC = Math.max(r, g, b);
+  const minC = Math.min(r, g, b);
+  return maxC > 95 && maxC - minC > 42;
+};
+
+const resolveOutfitAuraSignature = (params: {
+  items: FashionItem[];
+  activeElements: GarmentElement[];
+  buffs: AuraBuff[];
+  maxUpgradeLevel: number;
+  mode: AvatarMotionMode;
+  empowerBurst: boolean;
+}): {
+  theme: OutfitAuraTheme;
+  palette: string[];
+  intensity: number;
+  neonWrapStrength: number;
+} => {
+  const { items, activeElements, buffs, maxUpgradeLevel, mode, empowerBurst } = params;
+
+  const styleScores: Record<StyleTag, number> = {
+    daily: 0,
+    vintage: 0,
+    hiphop: 0,
+    elegant: 0,
+    avant_garde: 0,
+    cyber: 0,
+    y2k: 0,
+    cozy: 0,
+  };
+  const primaryCounts: Record<StyleTag, number> = { ...styleScores };
+
+  let cyberTaggedCount = 0;
+  let rareCount = 0;
+  let nonStarterCount = 0;
+  const vibrantColors: string[] = [];
+
+  for (const it of items) {
+    styleScores[it.primaryStyle] += 1.0;
+    primaryCounts[it.primaryStyle] += 1;
+    if (it.secondaryStyle) {
+      styleScores[it.secondaryStyle] += 0.46;
+    }
+    if (it.primaryStyle === 'cyber' || it.secondaryStyle === 'cyber') {
+      cyberTaggedCount += 1;
+    }
+    if (it.rarity === 'rare') rareCount += 1;
+    if (it.rarity !== 'starter') nonStarterCount += 1;
+
+    for (const col of [it.palette.accent, it.palette.primary, it.palette.secondary]) {
+      if (isVibrantPaletteHex(col) && !vibrantColors.includes(col)) {
+        vibrantColors.push(col);
+        break;
+      }
+    }
+  }
+
+  const distinctPrimaryCount = Object.values(primaryCounts).filter((c) => c > 0).length;
+  const maxSetMatch = Math.max(1, ...Object.values(primaryCounts));
+
+  // Pick dominant style (excluding 'daily' tie-breaks if a non-daily style has equal score)
+  const orderedStyles: StyleTag[] = [
+    'cyber',
+    'elegant',
+    'y2k',
+    'cozy',
+    'hiphop',
+    'vintage',
+    'avant_garde',
+    'daily',
+  ];
+  let topStyle: StyleTag = 'daily';
+  let topScore = -1;
+  for (const st of orderedStyles) {
+    if (styleScores[st] > topScore) {
+      topScore = styleScores[st];
+      topStyle = st;
+    }
+  }
+
+  let theme: OutfitAuraTheme;
+  if (cyberTaggedCount >= 2 || topStyle === 'cyber' || activeElements.includes('neon')) {
+    theme = 'cyber_neon';
+  } else if (distinctPrimaryCount >= 4 && maxSetMatch <= 2) {
+    theme = 'freestyle_mix';
+  } else {
+    theme = STYLE_TO_AURA_THEME[topStyle];
+  }
+
+  const intensity =
+    maxUpgradeLevel >= 3 || buffs.length >= 2 || maxSetMatch >= 4 || rareCount >= 4
+      ? 3
+      : maxUpgradeLevel >= 2 ||
+          buffs.length >= 1 ||
+          maxSetMatch >= 3 ||
+          rareCount >= 2 ||
+          mode === 'catwalk_pose'
+        ? 2
+        : 1;
+
+  // 3D Body-Enveloping Flowing Neon Plasma Currents strength (0..3)
+  const neonWrapStrength =
+    (theme === 'cyber_neon' && (cyberTaggedCount >= 3 || maxUpgradeLevel >= 3 || buffs.length >= 1)) ||
+    activeElements.includes('neon') ||
+    maxUpgradeLevel >= 3 ||
+    buffs.length >= 2
+      ? 3
+      : theme === 'cyber_neon' ||
+          cyberTaggedCount >= 1 ||
+          buffs.length >= 1 ||
+          maxUpgradeLevel >= 2 ||
+          maxSetMatch >= 4
+        ? 2
+        : rareCount >= 2 || maxSetMatch >= 3 || nonStarterCount >= 3 || empowerBurst || mode === 'catwalk_pose'
+          ? 1
+          : 0;
+
+  const buffColors = buffs.map((b) => b.vfxColor);
+  const palette =
+    buffColors.length > 0 ? [...buffColors, ...vibrantColors].slice(0, 4) : vibrantColors.slice(0, 4);
+
+  return { theme, palette, intensity, neonWrapStrength };
+};
+
 export const Avatar2D = ({
   equipped,
   gender = 'female',
   buffs = [],
   mode = 'idle',
   viewAngle,
+  walkSpeed,
   size = 'lg',
   empowerBurst = false,
   floorReflection = false,
@@ -162,14 +308,18 @@ export const Avatar2D = ({
     }
   }
 
-  const swarmIntensity =
-    maxUpgradeLevel >= 3 || buffs.length >= 2
-      ? 3
-      : maxUpgradeLevel >= 2 || buffs.length >= 1
-        ? 2
-        : empowerBurst || mode === 'catwalk_pose'
-          ? 1
-          : 0;
+  const equippedItems = [head, top, bottom, shoes, accessory].filter(
+    (itm): itm is FashionItem => itm !== undefined
+  );
+  const outfitAura = resolveOutfitAuraSignature({
+    items: equippedItems,
+    activeElements: activeSwarmElements,
+    buffs,
+    maxUpgradeLevel,
+    mode,
+    empowerBurst,
+  });
+
   const burstTopPercent =
     upgradeBurstSlot === 'head'
       ? '4%'
@@ -181,9 +331,17 @@ export const Avatar2D = ({
             ? '72%'
             : '36%';
 
+  const effectiveGlowColor =
+    auraGlowColor ??
+    (outfitAura.neonWrapStrength >= 2
+      ? outfitAura.theme === 'cyber_neon'
+        ? '#00f0ff'
+        : outfitAura.palette[0]
+      : undefined);
+
   const characterFilterStyle =
-    hasClothesGlow && auraGlowColor
-      ? { filter: `drop-shadow(0 0 5px ${auraGlowColor}) drop-shadow(0 0 2px #ffffffaa)` }
+    (hasClothesGlow || outfitAura.neonWrapStrength >= 2) && effectiveGlowColor
+      ? { filter: `drop-shadow(0 0 5px ${effectiveGlowColor}) drop-shadow(0 0 2px #ffffff88)` }
       : undefined;
 
   return (
@@ -197,7 +355,10 @@ export const Avatar2D = ({
         frontCanvasRef={frontSwarmRef}
         activeElements={activeSwarmElements}
         ambientColors={buffs.map((b) => b.vfxColor)}
-        intensity={swarmIntensity}
+        intensity={outfitAura.intensity}
+        outfitTheme={outfitAura.theme}
+        outfitPalette={outfitAura.palette}
+        neonWrapStrength={outfitAura.neonWrapStrength}
         burstKey={burstTick + (upgradeBurstSlot ? 1000 : 0)}
         width={196}
         height={200}
@@ -241,49 +402,10 @@ export const Avatar2D = ({
         <div
           className="pointer-events-none absolute inset-x-2 bottom-2 top-4 rounded-full animate-aura-pulse"
           style={{
-            background: `radial-gradient(circle, ${primaryAuraColor}48 0%, transparent 68%)`,
+            background: `radial-gradient(circle, ${primaryAuraColor}42 0%, transparent 68%)`,
           }}
         />
       ) : null}
-
-      {buffs.length > 0 || empowerBurst ? (
-        <div
-          className="pointer-events-none absolute left-1/2 w-[56%] h-3 rounded-full border-2 z-20 animate-aura-ring"
-          style={{
-            borderColor: primaryAuraColor ?? '#facc15',
-            boxShadow: `0 0 8px ${primaryAuraColor ?? '#facc15'}`,
-          }}
-        />
-      ) : null}
-
-      {buffs.some((b) => b.id === 'genius') ? (
-        <div
-          className="pointer-events-none absolute left-[18%] right-[18%] h-1 z-20 animate-pixel-scanline bg-cyan-300 border border-[#18181b] shadow-[0_0_8px_#22d3ee]"
-          style={{ opacity: 0.82 }}
-        />
-      ) : null}
-
-      {buffs.some((b) => b.id === 'spotlight') ? (
-        <div className="pointer-events-none absolute inset-0 z-20">
-          <span className="absolute top-[12%] right-[10%] w-4 h-4 bg-white border-2 border-[#18181b] shadow-[2px_2px_0_#facc15] rotate-45 animate-pixel-flash" />
-          <span
-            className="absolute bottom-[28%] left-[8%] w-3 h-3 bg-amber-200 border-2 border-[#18181b] rotate-45 animate-pixel-flash"
-            style={{ animationDelay: '700ms' }}
-          />
-        </div>
-      ) : null}
-
-      {/* Signature Item Animated Pixel FX (Propeller & Boba are now rendered natively in 160x200 PixelCharacterCanvas!) */}
-      <div className="absolute inset-0 pointer-events-none z-20">
-        {equipped.head === 'head_meme_nonla' ? (
-          <span className="absolute top-[25%] left-[44%] w-2 h-2 bg-cyan-300 border border-[#18181b] animate-pixel-flash" />
-        ) : null}
-        {equipped.accessory === 'acc_elegant_clutch' ||
-        equipped.accessory === 'acc_y2k_wings' ||
-        equipped.head === 'head_odd_mushroom' ? (
-          <span className="absolute top-[18%] right-[14%] w-2.5 h-2.5 bg-yellow-200 border border-[#18181b] rotate-45 animate-pixel-flash" />
-        ) : null}
-      </div>
 
       {/* 3D Orbiting Pixel Swarm — BACK PLANE (z < 0) */}
       <canvas
@@ -316,6 +438,7 @@ export const Avatar2D = ({
           gender={gender}
           mode={mode}
           viewAngle={viewAngle}
+          walkSpeed={walkSpeed}
           empowerBurst={empowerBurst}
           slotLevels={slotLevels}
         />

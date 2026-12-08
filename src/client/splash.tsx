@@ -60,7 +60,7 @@ const readSafeSplashMeta = (): SafeSplashMeta => {
 };
 
 export const Splash = () => {
-  const { lang, isVi } = useLanguage();
+  const { lang, isVi, ui } = useLanguage();
   const meta = readSafeSplashMeta();
   const todayTheme = getDailyThemeForDate(meta.dateKey);
   const editionNumber = meta.editionOverride ?? todayTheme.editionNumber;
@@ -86,7 +86,7 @@ export const Splash = () => {
       <div className="relative z-10 max-w-md w-full pixel-panel bg-[#1e1b4b]/95 p-5 flex flex-col items-center text-center gap-3">
         <div className="w-full flex flex-wrap items-center justify-between gap-1.5">
           <span className="font-pixel px-2.5 py-1 rounded-xs border-2 border-[#18181b] text-[10px] font-black uppercase bg-amber-300 text-[#18181b] shadow-[2px_2px_0_#18181b]">
-            {isVi ? `SÀN DIỄN NGÀY #${editionNumber}` : `DAILY RUNWAY #${editionNumber}`}
+            {ui.splashDailyBadge(editionNumber)}
           </span>
           <div className="flex items-center gap-1.5">
             <span className="font-pixel px-2 py-1 rounded-xs border border-amber-300/50 text-[10px] font-bold bg-[#0f172a] text-emerald-300">
@@ -96,16 +96,28 @@ export const Splash = () => {
                   ? `${meta.stylistsToday} STYLIST`
                   : `${meta.stylistsToday} LIVE`
                 : isVi
-                  ? '45 MÓN • 90S'
-                  : '45 ITEMS • 90S'}
+                  ? '85 MÓN • 30S'
+                  : lang === 'zh'
+                    ? '85 单品 • 30秒'
+                    : '85 ITEMS • 30S'}
             </span>
             <LanguageSwitcher variant="dark" />
           </div>
         </div>
 
-        <h1 className="text-2xl font-black tracking-tight text-white">AuraFit: Daily Runway</h1>
+        <h1 className="sr-only">AuraFit: Daily Runway</h1>
+        <OptionalImg
+          src="/assets/logo.png"
+          alt="AuraFit: Daily Runway"
+          className="h-20 sm:h-24 w-auto object-contain pixelated select-none drop-shadow-[0_3px_0_#18181b]"
+          fallback={
+            <span className="text-2xl font-black tracking-tight text-white">
+              AuraFit: Daily Runway
+            </span>
+          }
+        />
         <p className="text-xs text-indigo-100">
-          {isVi ? 'Chủ đề hôm nay:' : "Today's Theme:"}{' '}
+          {ui.splashThemeLabel}{' '}
           <span className="font-black text-amber-300">{themeTitle}</span>
         </p>
 
@@ -151,7 +163,7 @@ export const Splash = () => {
           onClick={handleEnterGame}
           className="pixel-btn font-pixel mt-1 w-full py-3 bg-amber-300 hover:bg-amber-200 text-[#18181b] font-black text-xs sm:text-sm cursor-pointer"
         >
-          {isVi ? '✨ VÀO PHÒNG THỬ ĐỒ & SĂN AURA →' : '✨ ENTER CLOSET & FARM AURA →'}
+          {ui.splashEnterBtn}
         </button>
       </div>
     </div>

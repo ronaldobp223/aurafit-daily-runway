@@ -192,14 +192,15 @@ export const evalMemoImpact = (
       equipped.accessory === 'acc_hiphop_shades' ||
       equipped.accessory === 'acc_vintage_glasses' ||
       equipped.accessory === 'acc_cyber_visor' ||
-      equipped.head === 'head_meme_nonla';
-    const hasHat =
-      equipped.head === 'head_hiphop_cap' ||
-      equipped.head === 'head_vintage_beret' ||
-      equipped.head === 'head_odd_mushroom' ||
       equipped.head === 'head_meme_nonla' ||
-      equipped.head === 'head_cozy_frog' ||
-      equipped.head === 'head_odd_propeller';
+      equipped.head === 'head_vn_ninja_lead';
+    const nonHatHeadIds = new Set([
+      'head_daily_messy',
+      'head_daily_bob',
+      'head_y2k_cat_phones',
+      'head_elegant_pearl',
+    ]);
+    const hasHat = !nonHatHeadIds.has(equipped.head);
     if (hasShades && !hasHat) {
       return { delta: -12, note: 'Directive 01-B: Shades without hat (-12)' };
     }
@@ -468,7 +469,9 @@ export const evaluateJudgeVerdict = (params: {
         contestant.equipped.accessory === 'acc_cyber_visor' ||
         contestant.equipped.accessory === 'acc_hiphop_shades' ||
         contestant.equipped.head === 'head_hiphop_cap' ||
-        contestant.equipped.head === 'head_meme_nonla';
+        contestant.equipped.head === 'head_meme_nonla' ||
+        contestant.equipped.head === 'head_vn_ninja_lead' ||
+        contestant.equipped.head === 'head_es_lucha_mask';
       const wholesomeCount = items.filter(
         (i) => i.primaryStyle === 'daily' || i.primaryStyle === 'cozy'
       ).length;
@@ -509,8 +512,8 @@ export const evaluateJudgeVerdict = (params: {
     }
   }
 
-  // Apply Administrative Intervention strictly in Round 2 (or Nana Halo R3 quirk)
-  if (roundNumber === 2 && intervention !== 'none') {
+  // Apply Backstage Gate Intervention / Bribe right at Round 1 (plus Nana Halo R3 quirk)
+  if (roundNumber === 1 && intervention !== 'none') {
     if (intervention === 'appeal') {
       if (judge.id === 'moonbeam' && buffIds.has('genius')) {
         delta += 30;

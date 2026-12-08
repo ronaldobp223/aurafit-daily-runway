@@ -1,5 +1,17 @@
 import { STYLE_LABELS, getFashionItem } from './fashionCatalog.ts';
 import { ELEMENT_META } from './gameEngine.ts';
+import {
+  EXTRA_BUFF_LABELS,
+  EXTRA_DIFFICULTY_LABELS,
+  EXTRA_ELEMENT_LABELS,
+  EXTRA_JUDGES,
+  EXTRA_MEMOS,
+  EXTRA_NPCS,
+  EXTRA_STYLE_LABELS,
+  EXTRA_TOPIC_META,
+  THEME_PRESETS_ZH,
+  localizeExtraItem,
+} from './i18nGlobal.ts';
 import { DIFFICULTY_META, QUIZ_TOPIC_META } from './quizBank.ts';
 import type {
   AuraBuffId,
@@ -55,6 +67,15 @@ export const getLocalizedStyle = (
       setBonusName: vi.setBonusName,
     };
   }
+  if (lang !== 'en') {
+    const ext = EXTRA_STYLE_LABELS[lang][tag];
+    return {
+      name: ext.name,
+      shortName: ext.shortName,
+      badgeColor: en.badgeColor,
+      setBonusName: ext.setBonusName,
+    };
+  }
   return {
     name: en.name,
     shortName: STYLE_SHORT_EN[tag],
@@ -76,10 +97,11 @@ export const getLocalizedElement = (
   cardAsset: string;
 } => {
   const m = ELEMENT_META[elem];
+  const ext = lang !== 'en' && lang !== 'vi' ? EXTRA_ELEMENT_LABELS[lang][elem] : null;
   return {
     icon: m.icon,
-    short: lang === 'vi' ? m.shortVi : m.shortEn,
-    name: lang === 'vi' ? m.nameVi : m.nameEn,
+    short: lang === 'vi' ? m.shortVi : ext ? ext.short : m.shortEn,
+    name: lang === 'vi' ? m.nameVi : ext ? ext.name : m.nameEn,
     color: m.color,
     glowColor: m.glowColor,
     bodyAsset: m.bodyAsset,
@@ -169,6 +191,16 @@ export const getLocalizedTopicMeta = (
       vfxColor: en.vfxColor,
     };
   }
+  if (lang !== 'en') {
+    const ext = EXTRA_TOPIC_META[lang][topic];
+    return {
+      short: ext.short,
+      label: ext.label,
+      buffLabel: ext.buffLabel,
+      summary: ext.summary,
+      vfxColor: en.vfxColor,
+    };
+  }
   return {
     short: QUIZ_TOPIC_SHORT[topic].en,
     label: en.label,
@@ -182,7 +214,11 @@ export const getLocalizedBuffLabel = (
   buffId: AuraBuffId,
   fallbackEn: string,
   lang: Language
-): string => (lang === 'vi' ? (BUFF_LABELS_VI[buffId] ?? fallbackEn) : fallbackEn);
+): string => {
+  if (lang === 'vi') return BUFF_LABELS_VI[buffId] ?? fallbackEn;
+  if (lang !== 'en') return EXTRA_BUFF_LABELS[lang][buffId] ?? fallbackEn;
+  return fallbackEn;
+};
 
 export const DIFFICULTY_VI: Record<QuizDifficulty, string> = {
   easy: 'Dễ',
@@ -191,8 +227,11 @@ export const DIFFICULTY_VI: Record<QuizDifficulty, string> = {
   super_hard: 'Siêu khó',
 };
 
-export const getLocalizedDifficulty = (diff: QuizDifficulty, lang: Language): string =>
-  lang === 'vi' ? DIFFICULTY_VI[diff] : DIFFICULTY_META[diff].label;
+export const getLocalizedDifficulty = (diff: QuizDifficulty, lang: Language): string => {
+  if (lang === 'vi') return DIFFICULTY_VI[diff];
+  if (lang !== 'en') return EXTRA_DIFFICULTY_LABELS[lang][diff];
+  return DIFFICULTY_META[diff].label;
+};
 
 export const STREET_NPCS_VI: Record<
   string,
@@ -238,6 +277,12 @@ export const getLocalizedNpc = (npc: StreetNpc, lang: Language): StreetNpc => {
     const vi = STREET_NPCS_VI[npc.id];
     if (vi) {
       return { ...npc, name: vi.name, role: vi.role, greeting: vi.greeting };
+    }
+  }
+  if (lang !== 'en' && lang !== 'vi') {
+    const ext = EXTRA_NPCS[lang][npc.id];
+    if (ext) {
+      return { ...npc, name: ext.name, role: ext.role, greeting: ext.greeting };
     }
   }
   return npc;
@@ -311,6 +356,10 @@ export const getLocalizedThemeText = (
     const vi = THEME_PRESETS_VI[title];
     if (vi) return vi;
   }
+  if (lang === 'zh') {
+    const zh = THEME_PRESETS_ZH[title];
+    if (zh) return zh;
+  }
   return { title, subtitle };
 };
 
@@ -344,6 +393,10 @@ export const getLocalizedMemo = (
   if (lang === 'vi') {
     const vi = DAILY_MEMOS_VI[memo.id];
     if (vi) return vi;
+  }
+  if (lang !== 'en' && lang !== 'vi') {
+    const ext = EXTRA_MEMOS[lang][memo.id];
+    if (ext) return ext;
   }
   return { title: memo.title, text: memo.textEn };
 };
@@ -474,6 +527,17 @@ export const getLocalizedJudge = (judge: JudgeProfile, lang: Language): JudgePro
         paperCriteria: vi.paperCriteria,
         hintText: vi.hintText,
         stamps: vi.stamps,
+      };
+    }
+  }
+  if (lang !== 'en' && lang !== 'vi') {
+    const ext = EXTRA_JUDGES[lang][judge.id];
+    if (ext) {
+      return {
+        ...judge,
+        name: ext.name,
+        title: ext.title,
+        hintText: ext.hintText,
       };
     }
   }
@@ -842,6 +906,215 @@ export const FASHION_ITEMS_VI: Record<
     traitLabel: 'Cơn Sốt Đường Triển Lãm',
     traitDescription: '+10 xu thưởng thêm sau mỗi lượt diễn.',
   },
+
+  // === 40 WORLD VIRAL / FUNNY / COSPLAY ITEMS (8 COUNTRIES x 5 SLOTS) ===
+  head_vn_ninja_lead: {
+    name: 'Mũ Trùm Ninja Lead Kính Râm',
+    traitLabel: 'Bất Tử Trước Nắng Trưa',
+    traitDescription: 'Tính là cả Mũ lẫn Kính râm; giảm 5 điểm phạt khi trả lời sai Quiz.',
+  },
+  top_vn_floral_sunshirt: {
+    name: 'Áo Chống Nắng Hoa Nhí Huyền Thoại',
+    traitLabel: 'Giáp Chống Tia UV',
+    traitDescription: 'Miễn phạt lệch chủ đề ở Vòng 1.',
+  },
+  bot_vn_pajama_silk: {
+    name: 'Quần Đồ Bộ Lụa Bông Chợ Đêm',
+    traitLabel: 'Tuyệt Kỹ Trả Giá Chợ Hôm',
+    traitDescription: '+10 xu thưởng thêm sau mỗi lượt diễn.',
+  },
+  shoes_vn_wooden_clogs: {
+    name: 'Guốc Mộc Quai Nhung Đỏ',
+    traitLabel: 'Tiếng Guốc Vang Phố Cổ',
+    traitDescription: '+12 điểm thưởng ở Chung kết Vòng 3.',
+  },
+  acc_vn_plastic_stool: {
+    name: 'Ghế Nhựa Đỏ Trà Đá Vỉa Hè',
+    traitLabel: 'Chỗ Ngồi VIP Mọi Ngã Tư',
+    traitDescription: 'Ngồi đâu cũng chất; giảm 5 điểm phạt khi trả lời sai Quiz.',
+  },
+
+  head_zh_panda_hood: {
+    name: 'Mũ Bông Gấu Trúc Kungfu Meme',
+    traitLabel: 'Quốc Bảo Đáng Yêu',
+    traitDescription: '+20 điểm tiêu điểm sân khấu ở Vòng 2.',
+  },
+  top_zh_neochinese_tang: {
+    name: 'Áo Đường Trang Thêu Rồng Vàng',
+    traitLabel: 'Vân Cẩm Hoàng Gia',
+    traitDescription: '+18 điểm thưởng ở Vòng Chung Kết.',
+  },
+  bot_zh_mamian_skirt: {
+    name: 'Chân Váy Mã Diện Dệt Kim Tuyến',
+    traitLabel: 'Nếp Gấp Tân Trung Thức',
+    traitDescription: '+16 điểm thưởng ở Chung kết Vòng 3.',
+  },
+  shoes_zh_cloud_slippers: {
+    name: 'Giày Bông Đầu Lân Múa Hội',
+    traitLabel: 'Nhịp Trống Khai Xuân',
+    traitDescription: '+18 điểm tiêu điểm sân khấu ở Vòng 2.',
+  },
+  acc_zh_sugar_hulu: {
+    name: 'Xiên Kẹo Hồ Lô Đỏ Óng Ánh',
+    traitLabel: 'Lớp Đường Giòn Ngọt',
+    traitDescription: '+15 điểm tiêu điểm sân khấu ở Vòng 2.',
+  },
+
+  head_us_dino_hood: {
+    name: 'Mũ Khủng Long T-Rex Bơm Hơi',
+    traitLabel: 'Tiếng Gầm Meme Triệu View',
+    traitDescription: '+22 điểm khi phối từ 3 phong cách khác nhau trở lên.',
+  },
+  top_us_cowboy_fringe: {
+    name: 'Áo Cao Bồi Tua Rua Đính Đá Hồng',
+    traitLabel: 'Ngôi Sao Sàn Rodeo',
+    traitDescription: '+20 điểm Hào Quang Khán Đài ở Vòng 2.',
+  },
+  bot_us_chaps_jeans: {
+    name: 'Quần Bò Cao Bồi Hoạ Tiết Bò Sữa',
+    traitLabel: 'Bước Đi Miền Viễn Tây',
+    traitDescription: '+12% Aura nhận được từ Quiz đường phố.',
+  },
+  shoes_us_crocs_charms: {
+    name: 'Dép Sục Xanh Neon Bật Quai Đua',
+    traitLabel: 'Chế Độ Bốn Bánh Bám Đường',
+    traitDescription: 'Miễn phạt lệch chủ đề ở Vòng 1.',
+  },
+  acc_us_foam_finger: {
+    name: 'Găng Tay Xốp Cổ Vũ Khổng Lồ #1',
+    traitLabel: 'Khán Đài Hô Vang Số 1',
+    traitDescription: '+15% Aura từ Quiz Giải trí & Meme.',
+  },
+
+  head_es_lucha_mask: {
+    name: 'Mặt Nạ Đô Vật Lucha Libre Lửa Vàng',
+    traitLabel: 'Đòn Bay Từ Dây Đài',
+    traitDescription: '+15% hệ số Aura ở các câu Quiz Vừa/Khó.',
+  },
+  top_es_matador_bolero: {
+    name: 'Áo Khoác Đấu Sĩ Thêu Kim Tuyến Vàng',
+    traitLabel: 'Chiến Bào Ánh Sáng',
+    traitDescription: '+15 điểm trang phục cơ bản ngay lập tức.',
+  },
+  bot_es_flamenco_skirt: {
+    name: 'Chân Váy Tầng Flamenco Chấm Bi Đỏ',
+    traitLabel: 'Vòng Xoay Đêm Fiesta',
+    traitDescription: '+16 điểm tiêu điểm sân khấu ở Vòng 2.',
+  },
+  shoes_es_pointy_boots: {
+    name: 'Ủng Cao Bồi Mũi Nhọn Cong Vút',
+    traitLabel: 'Mũi Giày Trăng Khuyết',
+    traitDescription: '+20 điểm khi phối từ 3 phong cách khác nhau trở lên.',
+  },
+  acc_es_taco_maraca: {
+    name: 'Ví Cầm Tay Bánh Taco Vàng Giòn',
+    traitLabel: 'Sốt Bơ Thượng Hạng',
+    traitDescription: '+10 xu thưởng thêm sau mỗi lượt diễn.',
+  },
+
+  head_de_pretzel_hat: {
+    name: 'Mũ Nỉ Xanh Gắn Bánh Xoắn Pretzel',
+    traitLabel: 'Linh Vật Lễ Hội Mùa Thu',
+    traitDescription: '+8 xu thưởng thêm khi gặp NPC trên phố.',
+  },
+  top_de_techno_tracht: {
+    name: 'Áo Gi-lê Bavaria Pha Lưới Techno',
+    traitLabel: 'Nhịp Bass & Hoa Nhung Tuyết',
+    traitDescription: '+20 điểm nếu có hào quang Khoa học hoặc Quiz Khó.',
+  },
+  bot_de_lederhosen: {
+    name: 'Quần Da Lederhosen Thêu Hoa Núi',
+    traitLabel: 'Da Thuộc Bền Bỉ',
+    traitDescription: 'Giảm 5 điểm phạt Aura khi trả lời sai Quiz.',
+  },
+  shoes_de_socks_birks: {
+    name: 'Dép Đế Trấu Đi Tất Trắng Cao Cổ',
+    traitLabel: 'Đỉnh Cao Du Khách Đức',
+    traitDescription: 'Miễn phạt lệch chủ đề ở Vòng 1.',
+  },
+  acc_de_giant_pretzel: {
+    name: 'Bánh Quy Xoắn Pretzel Muối Khổng Lồ',
+    traitLabel: 'Mẻ Bánh Vàng Giòn Bavaria',
+    traitDescription: '+10 xu thưởng thêm sau mỗi lượt diễn.',
+  },
+
+  head_fr_croissant_beret: {
+    name: 'Mũ Nồi Vương Miện Bánh Sừng Bò',
+    traitLabel: 'Siêu Thực Tiệm Bánh Paris',
+    traitDescription: '+14 điểm trang phục cơ bản ngay lập tức.',
+  },
+  top_fr_mime_couture: {
+    name: 'Áo Kẻ Kịch Câm Paris & Khăn Lụa Đỏ',
+    traitLabel: 'Bức Tường Kính Vô Hình',
+    traitDescription: '+18 điểm khi phối từ 3 phong cách khác nhau trở lên.',
+  },
+  bot_fr_poodle_skirt: {
+    name: 'Quần Âu Phồng Điêu Khắc Kinh Đô',
+    traitLabel: 'Phom Dáng Bờ Trái Sông Seine',
+    traitDescription: '+13 điểm trang phục cơ bản ngay lập tức.',
+  },
+  shoes_fr_macaron_heels: {
+    name: 'Giày Đế Bánh Macaron Ngọt Ngào',
+    traitLabel: 'Đệm Kem Hạnh Nhân',
+    traitDescription: '+15 điểm Hào Quang Khán Đài ở Vòng 2.',
+  },
+  acc_fr_baguette_tote: {
+    name: 'Túi Giấy Đôi Bánh Mì Baguette Giòn',
+    traitLabel: 'Mới Ra Lò Sáng Sớm',
+    traitDescription: '+15 điểm thưởng ở Chung kết Vòng 3.',
+  },
+
+  head_br_carnival_plume: {
+    name: 'Vương Miện Lông Vũ Vũ Hội Rio',
+    traitLabel: 'Nữ Hoàng Đêm Sambadrome',
+    traitDescription: '+16 điểm thưởng ở Vòng Chung Kết.',
+  },
+  top_br_samba_jacket: {
+    name: 'Áo Khoác Vàng Xanh Samba Đính Kim Sa',
+    traitLabel: 'Nhịp Trống Vũ Hội Đường Phố',
+    traitDescription: '+15% hệ số Aura ở các câu Quiz Vừa/Khó.',
+  },
+  bot_br_capoeira_pants: {
+    name: 'Quần Trắng Capoeira Ruy-Băng Cầu May',
+    traitLabel: ' Vũ Điệu Ginga Uyển Chuyển',
+    traitDescription: '+12% Aura nhận được từ mọi câu Quiz.',
+  },
+  shoes_br_flipflops_flag: {
+    name: 'Dép Xỏ Ngón Bãi Biển Copacabana',
+    traitLabel: 'Gió Biển Nhiệt Đới',
+    traitDescription: '+8 xu thưởng thêm sau mỗi lượt diễn.',
+  },
+  acc_br_golden_coconut: {
+    name: 'Trái Dừa Tươi Cắm Ô Hồng Bãi Biển',
+    traitLabel: 'Giải Nhiệt Tức Thì',
+    traitDescription: 'Giảm 5 điểm phạt Aura khi trả lời sai Quiz.',
+  },
+
+  head_in_royal_pagri: {
+    name: 'Khăn Xếp Hoàng Gia Đính Ngọc Lông Công',
+    traitLabel: 'Bảo Miện Hoàng Cung',
+    traitDescription: '+15 điểm trang phục cơ bản ngay lập tức.',
+  },
+  top_in_bollywood_sherwani: {
+    name: 'Áo Hoàng Gia Sherwani Thêu Chỉ Vàng',
+    traitLabel: 'Nam Chính Bom Tấn Bollywood',
+    traitDescription: '+15 điểm trang phục cơ bản ngay lập tức.',
+  },
+  bot_in_dhoti_harem: {
+    name: 'Quần Lụa Đỏ Xếp Nếp Dhoti Viền Vàng',
+    traitLabel: 'Tà Lụa Cung Đình',
+    traitDescription: '+14 điểm thưởng ở Chung kết Vòng 3.',
+  },
+  shoes_in_mojave_juttis: {
+    name: 'Giày Mũi Cong Jutti Thêu Kim Tuyến',
+    traitLabel: 'Mũi Thêu Vàng Jaipur',
+    traitDescription: '+11 điểm trang phục cơ bản ngay lập tức.',
+  },
+  acc_in_masala_chai: {
+    name: 'Ấm Trà Masala Chai Vẽ Hoa Rực Rỡ',
+    traitLabel: 'Hương Thảo Quả Bốc Khói',
+    traitDescription: '+12% Aura từ Quiz Đời sống & Văn hoá.',
+  },
 };
 
 export const getLocalizedItem = (item: FashionItem, lang: Language): FashionItem => {
@@ -855,6 +1128,9 @@ export const getLocalizedItem = (item: FashionItem, lang: Language): FashionItem
         traitDescription: vi.traitDescription,
       };
     }
+  }
+  if (lang !== 'en' && lang !== 'vi') {
+    return localizeExtraItem(item, lang);
   }
   return item;
 };
@@ -895,7 +1171,7 @@ export const localizeTallyStep = (
   step: QuizTallyStep,
   lang: Language
 ): { label: string; badgeText: string } => {
-  if (lang === 'en') {
+  if (lang !== 'vi') {
     return { label: step.label, badgeText: step.badgeText };
   }
 
