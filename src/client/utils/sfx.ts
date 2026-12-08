@@ -168,6 +168,15 @@ export const sfx = {
     const freq = Math.max(150, baseHz + jitter * 7);
     playTone(freq, robotic ? 0.032 : 0.038, robotic ? 'square' : 'triangle', 0.034);
   },
+  chestDrumroll: () => {
+    // Escalating pixel lock-rumble drumroll building suspense right before chest explosion!
+    const steps = [196, 220, 246.94, 277.18, 311.13, 349.23, 392, 466.16, 554.37];
+    steps.forEach((hz, idx) => {
+      setTimeout(() => {
+        playTone(hz, 0.048, idx % 2 === 0 ? 'square' : 'triangle', 0.055 + idx * 0.003);
+      }, idx * 66);
+    });
+  },
   chestCreakOpen: () => {
     // Wooden latch click + golden harp arpeggio
     playTone(220, 0.06, 'square', 0.065);

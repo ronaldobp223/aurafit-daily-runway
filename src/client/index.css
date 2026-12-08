@@ -853,3 +853,76 @@
 .animate-chest-bob {
   animation: chestIdleBob 1.9s ease-in-out infinite;
 }
+
+@keyframes chestRumbleShake {
+  0% {
+    transform: scale(1.04) translate(0, 0) rotate(0deg);
+  }
+  15% {
+    transform: scale(1.07, 0.96) translate(-4px, 1px) rotate(-5deg);
+  }
+  30% {
+    transform: scale(0.97, 1.08) translate(4px, -2px) rotate(5deg);
+  }
+  45% {
+    transform: scale(1.09, 0.95) translate(-5px, 1px) rotate(-6deg);
+  }
+  60% {
+    transform: scale(0.96, 1.09) translate(5px, -3px) rotate(6deg);
+  }
+  75% {
+    transform: scale(1.11, 0.94) translate(-4px, 1px) rotate(-4deg);
+  }
+  90% {
+    transform: scale(1.08, 1.06) translate(3px, -2px) rotate(3deg);
+  }
+  100% {
+    transform: scale(1.06) translate(0, 0) rotate(0deg);
+  }
+}
+
+@keyframes chestBurstPop {
+  0% {
+    transform: scale(0.92) translateY(4px);
+    filter: brightness(1.9);
+  }
+  40% {
+    transform: scale(1.16) translateY(-8px);
+    filter: brightness(1.45);
+  }
+  75% {
+    transform: scale(1.04) translateY(-2px);
+    filter: brightness(1.15);
+  }
+  100% {
+    transform: scale(1.05) translateY(0);
+    filter: brightness(1);
+  }
+}
+
+@keyframes chestBeamPillar {
+  0% {
+    opacity: 0;
+    transform: translateX(-50%) scaleX(0.35) scaleY(0.2);
+  }
+  28% {
+    opacity: 1;
+    transform: translateX(-50%) scaleX(1.18) scaleY(1.05);
+  }
+  100% {
+    opacity: 0.15;
+    transform: translateX(-50%) scaleX(1.45) scaleY(1.2);
+  }
+}
+
+.animate-chest-rumble {
+  animation: chestRumbleShake 0.24s linear infinite;
+}
+
+.animate-chest-burst {
+  animation: chestBurstPop 0.56s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-chest-beam {
+  animation: chestBeamPillar 0.62s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}

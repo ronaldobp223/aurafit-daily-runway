@@ -102,9 +102,13 @@ const CHEST_PALETTES = [
 const PixelChestSvg = ({
   variant,
   isOpen,
+  isShaking = false,
+  isBursting = false,
 }: {
   variant: 0 | 1 | 2;
   isOpen: boolean;
+  isShaking?: boolean;
+  isBursting?: boolean;
 }) => {
   const pal = CHEST_PALETTES[variant];
   return (
@@ -114,19 +118,29 @@ const PixelChestSvg = ({
       shapeRendering="crispEdges"
       aria-hidden="true"
     >
-      {isOpen ? (
+      {isOpen || isBursting ? (
         <>
+          {/* Soaring Golden Light Rays Erupting From Open Chest */}
+          {isBursting ? (
+            <>
+              <rect x="8" y="0" width="16" height="10" fill="#fef08a" opacity="0.45" />
+              <rect x="12" y="0" width="8" height="11" fill="#ffffff" opacity="0.85" />
+              <rect x="6" y="1" width="2" height="2" fill="#facc15" />
+              <rect x="24" y="1" width="2" height="2" fill="#38bdf8" />
+              <rect x="15" y="0" width="2" height="2" fill="#e879f9" />
+            </>
+          ) : null}
           {/* Raised Chest Lid + Radiant Golden Glow */}
-          <rect x="4" y="2" width="24" height="7" fill="#18181b" />
-          <rect x="5" y="3" width="22" height="5" fill={pal.wood} />
-          <rect x="5" y="3" width="2" height="5" fill={pal.trim} />
-          <rect x="25" y="3" width="2" height="5" fill={pal.trim} />
-          <rect x="14" y="3" width="4" height="5" fill={pal.trim} />
+          <rect x="4" y="1" width="24" height="7" fill="#18181b" />
+          <rect x="5" y="2" width="22" height="5" fill={pal.wood} />
+          <rect x="5" y="2" width="2" height="5" fill={pal.trim} />
+          <rect x="25" y="2" width="2" height="5" fill={pal.trim} />
+          <rect x="14" y="2" width="4" height="5" fill={pal.trim} />
           {/* Glowing Treasure Interior */}
-          <rect x="5" y="9" width="22" height="5" fill="#fef08a" />
-          <rect x="8" y="8" width="16" height="3" fill="#ffffff" />
-          <rect x="11" y="6" width="2" height="2" fill="#fde047" />
-          <rect x="19" y="5" width="2" height="2" fill="#38bdf8" />
+          <rect x="5" y="8" width="22" height="6" fill="#fef08a" />
+          <rect x="8" y="7" width="16" height="4" fill="#ffffff" />
+          <rect x="10" y="5" width="3" height="3" fill="#facc15" />
+          <rect x="19" y="4" width="3" height="3" fill="#38bdf8" />
         </>
       ) : (
         <>
@@ -138,6 +152,15 @@ const PixelChestSvg = ({
           <rect x="6" y="6" width="2" height="7" fill={pal.trim} />
           <rect x="24" y="6" width="2" height="7" fill={pal.trim} />
           <rect x="14" y="6" width="4" height="7" fill={pal.trim} />
+          {/* Glowing Golden Light Leaking From Seam During Rumble! */}
+          {isShaking ? (
+            <>
+              <rect x="5" y="12" width="22" height="2" fill="#fef08a" />
+              <rect x="2" y="9" width="2" height="2" fill="#facc15" />
+              <rect x="28" y="8" width="2" height="2" fill="#fef08a" />
+              <rect x="15" y="2" width="2" height="2" fill="#ffffff" />
+            </>
+          ) : null}
         </>
       )}
       {/* Lower Chest Body */}
@@ -149,8 +172,8 @@ const PixelChestSvg = ({
       <rect x="24" y="14" width="2" height="10" fill={pal.trim} />
       {/* Center Jewel Lock */}
       <rect x="13" y="12" width="6" height="6" fill="#18181b" />
-      <rect x="14" y="13" width="4" height="4" fill={pal.trim} />
-      <rect x="15" y="14" width="2" height="2" fill={pal.gem} />
+      <rect x="14" y="13" width="4" height="4" fill={isShaking ? '#ffffff' : pal.trim} />
+      <rect x="15" y="14" width="2" height="2" fill={isShaking ? '#facc15' : pal.gem} />
     </svg>
   );
 };
@@ -209,6 +232,16 @@ export const SceneRunway = ({
   const [showIntervHelp, setShowIntervHelp] = useState(false);
   const [finaleTab, setFinaleTab] = useState<FinaleTab>('summary');
   const [lootDrop, setLootDrop] = useState<FashionItem | null>(null);
+  const [coinLootDrop, setCoinLootDrop] = useState<{
+    bonusCoins: number;
+    tier: MysteryChestTier;
+  } | null>(null);
+  const [lootChestTier, setLootChestTier] = useState<MysteryChestTier | null>(null);
+  const [openingChest, setOpeningChest] = useState<{
+    idx: 0 | 1 | 2;
+    phase: 'shaking' | 'bursting';
+  } | null>(null);
+  const [chestCelebrationTick, setChestCelebrationTick] = useState(0);
   const [claimedChests, setClaimedChests] = useState<{
     pickedIndex: 0 | 1 | 2;
     chosen: MysteryChestReward;
@@ -543,20 +576,41 @@ export const SceneRunway = ({
     setTypedCount(0);
   };
 
-  const handlePickMysteryChest = async (chestIdx: 0 | 1 | 2) => {
-    if (busy || claimedChests !== null) return;
-    sfx.chestCreakOpen();
-    const res = await onClaimChest(chestIdx);
-    if (res) {
-      setClaimedChests({
-        pickedIndex: chestIdx,
-        chosen: res.chosen,
-        allChests: res.allChests,
-      });
-      if (res.chosen.item) {
-        setLootDrop(res.chosen.item);
-      }
+  const openChestRewardModal = (reward: MysteryChestReward) => {
+    setLootChestTier(reward.tier);
+    if (reward.item) {
+      setCoinLootDrop(null);
+      setLootDrop(reward.item);
+    } else {
+      setLootDrop(null);
+      setCoinLootDrop({ bonusCoins: reward.bonusCoins, tier: reward.tier });
     }
+  };
+
+  const handlePickMysteryChest = async (chestIdx: 0 | 1 | 2) => {
+    if (busy || claimedChests !== null || openingChest !== null) return;
+    // Phase 1: Intense lock-rumble shake + suspense drumroll (~660ms)
+    setOpeningChest({ idx: chestIdx, phase: 'shaking' });
+    sfx.chestDrumroll();
+    const waitMs = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+    const [res] = await Promise.all([onClaimChest(chestIdx), waitMs(660)]);
+    if (!res) {
+      setOpeningChest(null);
+      return;
+    }
+    // Phase 2: Lid explosion + blazing golden light beam + stage fireworks & coin fountain (~580ms)
+    setOpeningChest({ idx: chestIdx, phase: 'bursting' });
+    setChestCelebrationTick((t) => t + 1);
+    sfx.chestCreakOpen();
+    sfx.balatroSlam(true);
+    await waitMs(580);
+    setOpeningChest(null);
+    setClaimedChests({
+      pickedIndex: chestIdx,
+      chosen: res.chosen,
+      allChests: res.allChests,
+    });
+    openChestRewardModal(res.chosen);
   };
 
   const handleShareClick = async () => {
@@ -688,10 +742,16 @@ export const SceneRunway = ({
     <div className="flex flex-col gap-2.5 w-full max-w-4xl mx-auto">
       <LootRevealModal
         item={lootDrop}
+        coinReward={coinLootDrop}
+        chestTier={lootChestTier}
         subtitle={
           isVi ? 'PHẦN THƯỞNG HÒM BÍ ẨN QUÁN QUÂN!' : 'CHAMPION MYSTERY CHEST REWARD!'
         }
-        onClose={() => setLootDrop(null)}
+        onClose={() => {
+          setLootDrop(null);
+          setCoinLootDrop(null);
+          setLootChestTier(null);
+        }}
       />
 
       {/* COMPACT SURVIVING CONTESTANT LINEUP STRIP (11 -> 7 -> 3) */}
@@ -1465,17 +1525,40 @@ export const SceneRunway = ({
 
       {/* CHAMPION 3-MYSTERY-CHEST SELECTION STAGE (ONLY WHEN WINNING #1!) */}
       {isPlayerMatchOverHere && activeResult.finalRank === 1 ? (
-        <div className="pixel-panel bg-gradient-to-b from-[#1e1b4b] via-[#111827] to-[#090d16] text-white p-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="relative overflow-hidden pixel-panel bg-gradient-to-b from-[#1e1b4b] via-[#111827] to-[#090d16] text-white p-4 space-y-3">
+          {/* Live 60fps Fireworks & Gold Coin Eruption Over the Chest Stage When Opening! */}
+          {openingChest?.phase === 'bursting' || chestCelebrationTick > 0 ? (
+            <PixelStageCelebrationCanvas
+              mode="loot_jackpot"
+              burstTick={chestCelebrationTick}
+              slamTick={chestCelebrationTick}
+              overdrive={openingChest?.phase === 'bursting'}
+              continuousJackpot={openingChest?.phase === 'bursting'}
+              accentColor="#facc15"
+              width={360}
+              height={170}
+              className="pointer-events-none absolute inset-0 w-full h-full z-20"
+            />
+          ) : null}
+
+          <div className="relative z-10 flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="font-pixel text-xs sm:text-sm font-black text-amber-300">
-                {claimedChests
-                  ? isVi
-                    ? '🎁 ĐÃ MỞ HÒM QUÀ QUÁN QUÂN!'
-                    : '🎁 CHAMPION MYSTERY CHEST OPENED!'
-                  : isVi
-                    ? '👑 PHẦN THƯỞNG QUÁN QUÂN: CHỌN 1 TRONG 3 HÒM QUÀ BÍ ẨN!'
-                    : '👑 CHAMPION REWARD: PICK 1 OF 3 MYSTERY CHESTS!'}
+                {openingChest
+                  ? openingChest.phase === 'shaking'
+                    ? isVi
+                      ? '🔓 ĐANG MỞ KHOÁ HÒM BÍ ẨN QUÁN QUÂN...'
+                      : '🔓 UNLOCKING CHAMPION MYSTERY CHEST...'
+                    : isVi
+                      ? '💥 BÙNG NỔ KHO BÁU QUÁN QUÂN!'
+                      : '💥 CHAMPION TREASURE ERUPTION!'
+                  : claimedChests
+                    ? isVi
+                      ? '🎁 ĐÃ MỞ HÒM QUÀ QUÁN QUÂN!'
+                      : '🎁 CHAMPION MYSTERY CHEST OPENED!'
+                    : isVi
+                      ? '👑 PHẦN THƯỞNG QUÁN QUÂN: CHỌN 1 TRONG 3 HÒM QUÀ BÍ ẨN!'
+                      : '👑 CHAMPION REWARD: PICK 1 OF 3 MYSTERY CHESTS!'}
               </h3>
               <p className="text-[11px] text-indigo-200 mt-0.5">
                 {isVi
@@ -1490,10 +1573,14 @@ export const SceneRunway = ({
             </span>
           </div>
 
-          <div className="grid grid-cols-3 gap-2.5">
+          <div className="relative z-10 grid grid-cols-3 gap-2.5">
             {([0, 1, 2] as const).map((chestIdx) => {
               const revealed = claimedChests?.allChests[chestIdx] ?? null;
               const isPicked = claimedChests?.pickedIndex === chestIdx;
+              const isThisOpening = openingChest?.idx === chestIdx;
+              const isShaking = isThisOpening && openingChest?.phase === 'shaking';
+              const isBursting = isThisOpening && openingChest?.phase === 'bursting';
+              const isOtherOpening = openingChest !== null && !isThisOpening;
               const tierMeta = revealed ? getChestTierBadge(revealed.tier, isVi) : null;
               const locRewardItem = revealed?.item ? getLocalizedItem(revealed.item, lang) : null;
 
@@ -1501,23 +1588,45 @@ export const SceneRunway = ({
                 <button
                   key={chestIdx}
                   type="button"
-                  disabled={busy || claimedChests !== null}
+                  disabled={busy || claimedChests !== null || openingChest !== null}
                   onClick={() => void handlePickMysteryChest(chestIdx)}
-                  style={{ animationDelay: `${chestIdx * 240}ms` }}
-                  className={`rounded-sm border-2 p-2.5 text-center transition-all flex flex-col items-center justify-between gap-1.5 ${
-                    claimedChests === null
-                      ? 'border-amber-300 bg-indigo-950/90 hover:bg-indigo-900 hover:scale-[1.03] cursor-pointer animate-chest-bob shadow-[0_0_16px_rgba(251,191,36,0.28)]'
-                      : isPicked
-                        ? 'border-amber-300 bg-indigo-900/95 ring-2 ring-amber-300 shadow-[0_0_18px_rgba(251,191,36,0.45)]'
-                        : 'border-slate-700 bg-slate-900/75 opacity-75'
+                  style={
+                    claimedChests === null && openingChest === null
+                      ? { animationDelay: `${chestIdx * 240}ms` }
+                      : undefined
+                  }
+                  className={`relative overflow-hidden rounded-sm border-2 p-2.5 text-center transition-all flex flex-col items-center justify-between gap-1.5 ${
+                    isShaking
+                      ? 'border-yellow-200 bg-amber-950/95 ring-2 ring-amber-300 animate-chest-rumble shadow-[0_0_26px_rgba(250,204,21,0.88)] z-20'
+                      : isBursting
+                        ? 'border-white bg-gradient-to-b from-amber-500/45 via-purple-900/95 to-indigo-950 ring-2 ring-yellow-200 animate-chest-burst shadow-[0_0_34px_rgba(254,240,138,0.98)] z-20'
+                        : isOtherOpening
+                          ? 'border-slate-700 bg-slate-900/60 opacity-45 scale-95'
+                          : claimedChests === null
+                            ? 'border-amber-300 bg-indigo-950/90 hover:bg-indigo-900 hover:scale-[1.03] cursor-pointer animate-chest-bob shadow-[0_0_16px_rgba(251,191,36,0.28)]'
+                            : isPicked
+                              ? 'border-amber-300 bg-indigo-900/95 ring-2 ring-amber-300 shadow-[0_0_18px_rgba(251,191,36,0.45)]'
+                              : 'border-slate-700 bg-slate-900/75 opacity-75'
                   }`}
                 >
-                  <span className="font-pixel text-[10px] font-black text-amber-200">
+                  {/* Blazing Golden Light Pillar Erupting Inside Picked Chest Card */}
+                  {isBursting ? (
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute bottom-4 left-1/2 w-20 h-32 animate-chest-beam"
+                      style={{
+                        background:
+                          'linear-gradient(to top, rgba(254,240,138,0.95), rgba(250,204,21,0.55) 55%, rgba(255,255,255,0))',
+                      }}
+                    />
+                  ) : null}
+
+                  <span className="relative z-10 font-pixel text-[10px] font-black text-amber-200">
                     {isVi ? `HÒM BÍ ẨN #${chestIdx + 1}` : `CHEST #${chestIdx + 1}`}
                   </span>
 
                   {revealed && locRewardItem ? (
-                    <div className="w-16 h-16 rounded-xs border border-amber-300/50 bg-[#090d16] p-1 flex items-center justify-center">
+                    <div className="relative z-10 w-16 h-16 rounded-xs border border-amber-300/50 bg-[#090d16] p-1 flex items-center justify-center">
                       <OptionalImg
                         src={revealed.item?.assetPath ?? ''}
                         alt={locRewardItem.name}
@@ -1526,11 +1635,18 @@ export const SceneRunway = ({
                       />
                     </div>
                   ) : (
-                    <PixelChestSvg variant={chestIdx} isOpen={Boolean(revealed)} />
+                    <div className="relative z-10">
+                      <PixelChestSvg
+                        variant={chestIdx}
+                        isOpen={Boolean(revealed) || isBursting}
+                        isShaking={isShaking}
+                        isBursting={isBursting}
+                      />
+                    </div>
                   )}
 
                   {revealed && tierMeta ? (
-                    <div className="space-y-1 w-full">
+                    <div className="relative z-10 space-y-1 w-full">
                       <span
                         className={`inline-block font-pixel text-[8px] sm:text-[9px] px-1.5 py-0.5 rounded-xs border font-black ${tierMeta.bg}`}
                       >
@@ -1556,14 +1672,22 @@ export const SceneRunway = ({
                       </span>
                     </div>
                   ) : (
-                    <span className="font-pixel text-[9px] sm:text-[10px] px-2 py-0.5 rounded-xs bg-amber-300 text-[#18181b] font-black">
-                      {busy
+                    <span className="relative z-10 font-pixel text-[9px] sm:text-[10px] px-2 py-0.5 rounded-xs bg-amber-300 text-[#18181b] font-black">
+                      {isShaking
                         ? isVi
-                          ? 'ĐANG MỞ...'
-                          : 'OPENING...'
-                        : isVi
-                          ? '👆 CHỌN MỞ'
-                          : '👆 OPEN'}
+                          ? '🔓 ĐANG RUNG...'
+                          : '🔓 SHAKING...'
+                        : isBursting
+                          ? isVi
+                            ? '💥 BÙNG NỔ!'
+                            : '💥 BURSTING!'
+                          : busy
+                            ? isVi
+                              ? 'ĐANG MỞ...'
+                              : 'OPENING...'
+                            : isVi
+                              ? '👆 CHỌN MỞ'
+                              : '👆 OPEN'}
                     </span>
                   )}
                 </button>
@@ -1571,15 +1695,23 @@ export const SceneRunway = ({
             })}
           </div>
 
-          {claimedChests && chosenChestItem ? (
+          {claimedChests ? (
             <button
               type="button"
-              onClick={() => setLootDrop(claimedChests.chosen.item)}
-              className="w-full rounded-xs border-2 border-amber-300 bg-purple-900/90 hover:bg-purple-800 px-3 py-1.5 font-pixel text-[11px] font-black text-amber-200 cursor-pointer"
+              onClick={() => {
+                setChestCelebrationTick((t) => t + 1);
+                sfx.chestCreakOpen();
+                openChestRewardModal(claimedChests.chosen);
+              }}
+              className="relative z-10 w-full rounded-xs border-2 border-amber-300 bg-purple-900/90 hover:bg-purple-800 px-3 py-1.5 font-pixel text-[11px] font-black text-amber-200 cursor-pointer"
             >
-              {isVi
-                ? `✨ XEM LẠI VẬT PHẨM MỞ KHOÁ: ${chosenChestItem.name}`
-                : `✨ INSPECT UNLOCKED PRIZE: ${chosenChestItem.name}`}
+              {chosenChestItem
+                ? isVi
+                  ? `✨ XEM LẠI HIỆU ỨNG MỞ RƯƠNG: ${chosenChestItem.name}`
+                  : `✨ REPLAY CHEST REVEAL: ${chosenChestItem.name}`
+                : isVi
+                  ? `✨ XEM LẠI HIỆU ỨNG MỞ RƯƠNG QUÁN QUÂN (+${claimedChests.chosen.bonusCoins} XU)`
+                  : `✨ REPLAY CHAMPION CHEST REVEAL (+${claimedChests.chosen.bonusCoins}C)`}
             </button>
           ) : null}
         </div>

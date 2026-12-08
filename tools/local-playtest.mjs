@@ -379,7 +379,10 @@ const server = http.createServer(async (req, res) => {
   const fullPath = path.join(DIST_CLIENT, safePath);
   if (fs.existsSync(fullPath) && fs.statSync(fullPath).isFile()) {
     const ext = path.extname(fullPath);
-    res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
+    res.writeHead(200, {
+      'Content-Type': MIME[ext] || 'application/octet-stream',
+      'Cache-Control': 'no-store, no-cache, must-revalidate',
+    });
     fs.createReadStream(fullPath).pipe(res);
     return;
   }

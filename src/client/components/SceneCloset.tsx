@@ -926,7 +926,7 @@ export const SceneCloset = ({
                         </span>
                       </div>
 
-                      <div className="w-14 h-16 flex items-center justify-center">
+                      <div className="w-full h-[68px] px-1 flex items-center justify-center">
                         <OptionalImg
                           src={item.assetPath}
                           alt={locItem.name}

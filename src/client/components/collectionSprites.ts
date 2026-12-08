@@ -13,6 +13,12 @@ const SHORT_SLEEVE_COLLECTION_IDS = new Set([
   'collection_sage_shirt',
 ]);
 
+const OPEN_TOE_COLLECTION_SHOES = new Set([
+  'collection_golden_heels',
+  'collection_brown_sandals',
+  'collection_tan_slippers',
+]);
+
 const BULKY_HEADGEAR_IDS = new Set([
   'head_cozy_frog',
   'head_odd_propeller',
@@ -597,18 +603,18 @@ type ShoeFitSpec = {
 const getShoeFitSpec = (id: string): ShoeFitSpec => {
   // Tall white ankle-sock shoes
   if (/black_loafers|red_maryjanes|ribbon_shoes/.test(id)) {
-    return { shoeY: 171, shoeW: 21, shoeH: 24, leftX: 48, rightX: 91 };
+    return { shoeY: 169, shoeW: 23, shoeH: 24, leftX: 48, rightX: 89 };
   }
   // Ankle & combat boots
   if (/boots/.test(id)) {
-    return { shoeY: 172, shoeW: 22, shoeH: 23, leftX: 47, rightX: 91 };
+    return { shoeY: 170, shoeW: 23, shoeH: 23, leftX: 48, rightX: 89 };
   }
   // Sneakers & trainers
   if (/sneakers|trainers|runners/.test(id)) {
-    return { shoeY: 178, shoeW: 22, shoeH: 17, leftX: 47, rightX: 91 };
+    return { shoeY: 175, shoeW: 23, shoeH: 18, leftX: 48, rightX: 89 };
   }
   // Loafers, heels, sandals, slippers
-  return { shoeY: 180, shoeW: 21, shoeH: 15, leftX: 48, rightX: 91 };
+  return { shoeY: 176, shoeW: 22, shoeH: 17, leftX: 48, rightX: 90 };
 };
 
 const extractIndividualShoePair = (
@@ -649,18 +655,232 @@ const extractIndividualShoePair = (
   return [measureHalf(0, mid), measureHalf(mid, trimmed.width)];
 };
 
+const getBottomEndY = (id: string): number => {
+  if (/shorts/.test(id)) return 150;
+  if (id === 'collection_plaid_maxi') return 182;
+  if (id === 'collection_cream_skirt') return 166;
+  if (/skirt/.test(id)) return 149;
+  return 182;
+};
+
 const getBottomFitRect = (
   id: string,
   view: 'front' | 'quarter' | 'rear'
 ): [number, number, number, number] => {
   const qShift = view === 'quarter' ? 1 : 0;
-  if (id === 'collection_brown_cargo') return [51 + qShift, 110, 58, 52];
-  if (/shorts/.test(id)) return [51 + qShift, 110, 58, 39];
-  if (id === 'collection_plaid_maxi') return [48 + qShift, 109, 64, 73];
-  if (id === 'collection_cream_skirt') return [49 + qShift, 109, 62, 57];
-  if (/skirt/.test(id)) return [48 + qShift, 109, 64, 44];
-  if (/skinny_jeans|khaki_trousers|navy_joggers/.test(id)) return [51 + qShift, 110, 58, 72];
-  return [50 + qShift, 110, 60, 72];
+  const endY = getBottomEndY(id);
+  return [49 + qShift, 114, 62, endY - 114 + 1];
+};
+
+const FRONT_LEG_OUTER: Array<[number, number, number]> = [
+  [114, 58, 101],
+  [122, 58, 101],
+  [128, 56, 103],
+  [136, 55, 104],
+  [150, 53, 106],
+  [164, 52, 107],
+  [174, 50, 109],
+  [182, 50, 109],
+];
+
+const WIDE_LEG_OUTER: Array<[number, number, number]> = [
+  [114, 58, 101],
+  [122, 58, 101],
+  [127, 56, 103],
+  [136, 54, 105],
+  [152, 51, 108],
+  [172, 49, 110],
+  [182, 49, 110],
+];
+
+const LEG_INNER_GAP: Array<[number, number, number]> = [
+  [136, 78, 81],
+  [144, 77, 82],
+  [152, 75, 84],
+  [168, 70, 89],
+  [182, 69, 90],
+];
+
+/**
+ * Tailors all 15 `collection_*` trousers, joggers, cargos, jeans, shorts, and skirts onto the base lower body:
+ * locks the waistband (`y = 114..122`) to `x = 58..101` (`44px`) so it sits 100% flush under every shirt hem
+ * with zero hip bulge, aligns left & right pant legs to the A-stance leg silhouette, and adds a crisp 1px `#18181b` outline.
+ */
+const drawFittedBottom = (
+  ctx: CanvasRenderingContext2D,
+  trimmed: HTMLCanvasElement,
+  id: string,
+  view: 'front' | 'quarter' | 'rear'
+) => {
+  const sw = trimmed.width;
+  const sh = trimmed.height;
+  const tctx = trimmed.getContext('2d', { willReadFrequently: true });
+  if (!tctx || sw < 6 || sh < 6) return;
+  const sd = tctx.getImageData(0, 0, sw, sh).data;
+  const opaque = (x: number, y: number) => (sd[(y * sw + x) * 4 + 3] ?? 0) > 40;
+
+  const rowL = new Array<number>(sh).fill(-1);
+  const rowR = new Array<number>(sh).fill(-1);
+  const splitLEnd = new Array<number>(sh).fill(-1);
+  const splitRStart = new Array<number>(sh).fill(-1);
+  const midX = Math.floor(sw / 2);
+
+  for (let y = 0; y < sh; y += 1) {
+    let l = -1;
+    let r = -1;
+    for (let x = 0; x < sw; x += 1) {
+      if (opaque(x, y)) {
+        if (l < 0) l = x;
+        r = x;
+      }
+    }
+    rowL[y] = l;
+    rowR[y] = r;
+    if (l >= 0 && r > l) {
+      // Detect inner leg gap near horizontal center for pants/shorts
+      let bestGapW = 0;
+      let bestGapL = -1;
+      let bestGapR = -1;
+      const band0 = Math.max(l + 4, Math.floor(sw * 0.3));
+      const band1 = Math.min(r - 4, Math.ceil(sw * 0.7));
+      let x = band0;
+      while (x <= band1) {
+        if (!opaque(x, y)) {
+          const gs = x;
+          while (x <= band1 && !opaque(x, y)) x += 1;
+          const gw = x - gs;
+          if (gw > bestGapW && gs > l + 3 && x - 1 < r - 3) {
+            bestGapW = gw;
+            bestGapL = gs - 1;
+            bestGapR = x;
+          }
+        } else {
+          x += 1;
+        }
+      }
+      if (bestGapW >= 2) {
+        splitLEnd[y] = bestGapL;
+        splitRStart[y] = bestGapR;
+      } else {
+        splitLEnd[y] = Math.max(l + 1, Math.min(r - 1, midX - 1));
+        splitRStart[y] = Math.min(r - 1, Math.max(l + 1, midX + 1));
+      }
+    }
+  }
+
+  // Smooth rowL/rowR slightly so pocket flaps don't create jagged horizontal jumps
+  let topSrcY = 0;
+  let botSrcY = sh - 1;
+  while (topSrcY < sh && rowL[topSrcY]! < 0) topSrcY += 1;
+  while (botSrcY > topSrcY && rowL[botSrcY]! < 0) botSrcY -= 1;
+  const activeSrcH = Math.max(1, botSrcY - topSrcY + 1);
+
+  const topY = 114;
+  const endY = getBottomEndY(id);
+  const targetH = Math.max(1, endY - topY + 1);
+  const isSkirt = /skirt|plaid_maxi/.test(id);
+  const isWidePant = /cargo|star_jeans/.test(id);
+  const qShift = view === 'quarter' ? 0 : 0;
+
+  const out = ctx.createImageData(GW, GH);
+  const od = out.data;
+  const sampleNearestOpaque = (sxf: number, sr: number, minX: number, maxX: number): number => {
+    const base = Math.max(minX, Math.min(maxX, Math.floor(sxf)));
+    if (opaque(base, sr)) return base;
+    for (let d = 1; d <= 5; d += 1) {
+      if (base - d >= minX && opaque(base - d, sr)) return base - d;
+      if (base + d <= maxX && opaque(base + d, sr)) return base + d;
+    }
+    return -1;
+  };
+
+  const put = (tx: number, ty: number, sx: number, sr: number) => {
+    if (tx < 0 || tx >= GW || ty < 0 || ty >= GH || sx < 0 || sx >= sw) return;
+    const si = (sr * sw + sx) * 4;
+    if ((sd[si + 3] ?? 0) <= 40) return;
+    const di = (ty * GW + tx) * 4;
+    od[di] = sd[si] ?? 0;
+    od[di + 1] = sd[si + 1] ?? 0;
+    od[di + 2] = sd[si + 2] ?? 0;
+    od[di + 3] = 255;
+  };
+
+  for (let ty = topY; ty <= endY; ty += 1) {
+    const v = (ty - topY) / Math.max(1, targetH - 1);
+    const sr = Math.min(botSrcY, topSrcY + Math.floor(v * (activeSrcH - 1) + 0.5));
+    const sL = rowL[sr]!;
+    const sR = rowR[sr]!;
+    if (sL < 0 || sR <= sL) continue;
+
+    if (isSkirt) {
+      const hemHalfW =
+        id === 'collection_plaid_maxi' || id === 'collection_cream_skirt' ? 30.5 : 28.5;
+      const flareT = ty <= 121 ? 0 : (ty - 121) / Math.max(1, endY - 121);
+      const halfW = 21.5 + flareT * (hemHalfW - 21.5);
+      const cx = 79.5 + qShift;
+      const tL = Math.round(cx - halfW);
+      const tR = Math.round(cx + halfW);
+      const spanT = Math.max(1, tR - tL);
+      const spanS = Math.max(1, sR - sL);
+      for (let tx = tL; tx <= tR; tx += 1) {
+        const sxf = sL + ((tx - tL) * spanS) / spanT;
+        const sx = sampleNearestOpaque(sxf, sr, sL, sR);
+        if (sx >= 0) put(tx, ty, sx, sr);
+      }
+      continue;
+    }
+
+    // Trousers, Jeans, Cargos, Joggers, Shorts
+    const outerTable = isWidePant ? WIDE_LEG_OUTER : FRONT_LEG_OUTER;
+    const tOutL = Math.round(lerpTable(outerTable, ty, 1)) + qShift;
+    const tOutR = Math.round(lerpTable(outerTable, ty, 2)) + qShift;
+
+    if (ty < 136) {
+      // Solid waist & hip block strictly clamped to torso width (x = 58..101 at y = 114..122)
+      const spanT = Math.max(1, tOutR - tOutL);
+      const spanS = Math.max(1, sR - sL);
+      for (let tx = tOutL; tx <= tOutR; tx += 1) {
+        const sxf = sL + ((tx - tOutL) * spanS) / spanT;
+        const sx = sampleNearestOpaque(sxf, sr, sL, sR);
+        if (sx >= 0) put(tx, ty, sx, sr);
+      }
+    } else {
+      // Separated left & right A-stance legs aligned 1:1 with character's real legs!
+      const rawInL = Math.round(lerpTable(LEG_INNER_GAP, ty, 1)) + qShift;
+      const rawInR = Math.round(lerpTable(LEG_INNER_GAP, ty, 2)) + qShift;
+      const tInL = isWidePant ? Math.min(79, rawInL + 1) : rawInL;
+      const tInR = isWidePant ? Math.max(80, rawInR - 1) : rawInR;
+
+      const sLEnd = Math.max(sL + 1, splitLEnd[sr]!);
+      const sRStart = Math.min(sR - 1, splitRStart[sr]!);
+
+      const spanTL = Math.max(1, tInL - tOutL);
+      const spanSL = Math.max(1, sLEnd - sL);
+      for (let tx = tOutL; tx <= tInL; tx += 1) {
+        const sxf = sL + ((tx - tOutL) * spanSL) / spanTL;
+        const sx = sampleNearestOpaque(sxf, sr, sL, sLEnd);
+        if (sx >= 0) put(tx, ty, sx, sr);
+      }
+
+      const spanTR = Math.max(1, tOutR - tInR);
+      const spanSR = Math.max(1, sR - sRStart);
+      for (let tx = tInR; tx <= tOutR; tx += 1) {
+        const sxf = sRStart + ((tx - tInR) * spanSR) / spanTR;
+        const sx = sampleNearestOpaque(sxf, sr, sRStart, sR);
+        if (sx >= 0) put(tx, ty, sx, sr);
+      }
+    }
+  }
+
+  const layer = document.createElement('canvas');
+  layer.width = GW;
+  layer.height = GH;
+  layer.getContext('2d')?.putImageData(out, 0, 0);
+  ctx.drawImage(layer, 0, 0);
+  if (view === 'rear') {
+    shadeRearSilhouette(ctx, 45, topY - 1, 70, targetH + 3);
+  }
+  outlineSilhouette(ctx, 45, topY - 1, 70, targetH + 3);
 };
 
 const shadeRearSilhouette = (
@@ -754,6 +974,266 @@ const outlineSilhouette = (
   ctx.putImageData(imgData, sx, sy);
 };
 
+/**
+ * Sculpts a crisp L-shaped 3/4 right-facing side-profile pixel shoe (`dw x dh`) from `rightBox`:
+ * - Ankle collar / sock / boot shaft (`dx = 1..16`, center `8.5`) aligns 1:1 under the character's ankle & pant cuff.
+ * - Vamp, tongue, laces, or straps slope diagonally forward-right into a rounded right-pointing toe & full outsole.
+ * - Open-toe sandals/slippers/heels enclose a natural right-pointing foot instep & toes inside the straps!
+ */
+const buildRightFacing34ShoeCanvas = (
+  trimmed: HTMLCanvasElement,
+  id: string,
+  rightBox: { x: number; y: number; w: number; h: number },
+  dw: number,
+  dh: number,
+  shade = 1.0
+): HTMLCanvasElement => {
+  const out = document.createElement('canvas');
+  out.width = dw;
+  out.height = dh;
+  const octx = out.getContext('2d', { willReadFrequently: true });
+  const sctx = trimmed.getContext('2d', { willReadFrequently: true });
+  if (!octx || !sctx || dw < 8 || dh < 6) return out;
+
+  const sw = trimmed.width;
+  const sd = sctx.getImageData(0, 0, sw, trimmed.height).data;
+  const imgData = octx.createImageData(dw, dh);
+  const od = imgData.data;
+
+  const isTall = /boots|black_loafers|red_maryjanes|ribbon_shoes/.test(id);
+  const isOpenToe = OPEN_TOE_COLLECTION_SHOES.has(id);
+  const collarEnd = isTall ? 0.46 : isOpenToe ? 0.28 : 0.34;
+  const collarRight = Math.min(dw - 4, 16);
+
+  const bx0 = rightBox.x;
+  const bx1 = Math.min(sw - 1, rightBox.x + rightBox.w - 1);
+  const by0 = rightBox.y;
+  const by1 = Math.min(trimmed.height - 1, rightBox.y + rightBox.h - 1);
+
+  const rowMinX = new Int32Array(rightBox.h).fill(-1);
+  const rowMaxX = new Int32Array(rightBox.h).fill(-1);
+  for (let ry = 0; ry < rightBox.h; ry += 1) {
+    const sy = Math.min(by1, by0 + ry);
+    let l = -1;
+    let r = -1;
+    for (let sx = bx0; sx <= bx1; sx += 1) {
+      if ((sd[(sy * sw + sx) * 4 + 3] ?? 0) > 45) {
+        if (l < 0) l = sx;
+        r = sx;
+      }
+    }
+    rowMinX[ry] = l;
+    rowMaxX[ry] = r;
+  }
+
+  for (let ty = 0; ty < dh; ty += 1) {
+    const v = ty / Math.max(1, dh - 1);
+    let tL: number;
+    let tR: number;
+    if (v <= collarEnd) {
+      tL = 1;
+      tR = collarRight;
+    } else if (v <= 0.8) {
+      const p = (v - collarEnd) / Math.max(0.01, 0.8 - collarEnd);
+      tL = 0;
+      tR = Math.round(collarRight + (dw - 1 - collarRight) * Math.pow(p, 0.72));
+    } else {
+      tL = v > 0.93 ? 1 : 0;
+      tR = v > 0.93 ? dw - 2 : dw - 1;
+    }
+
+    const ry = Math.min(rightBox.h - 1, Math.max(0, Math.round(v * (rightBox.h - 1))));
+    let sL = rowMinX[ry] ?? -1;
+    let sR = rowMaxX[ry] ?? -1;
+    let sy = by0 + ry;
+    if (sL < 0 || sR <= sL) {
+      for (let d = 1; d <= 6; d += 1) {
+        if (ry - d >= 0 && (rowMinX[ry - d] ?? -1) >= 0) {
+          sL = rowMinX[ry - d]!;
+          sR = rowMaxX[ry - d]!;
+          sy = by0 + ry - d;
+          break;
+        }
+        if (ry + d < rightBox.h && (rowMinX[ry + d] ?? -1) >= 0) {
+          sL = rowMinX[ry + d]!;
+          sR = rowMaxX[ry + d]!;
+          sy = by0 + ry + d;
+          break;
+        }
+      }
+    }
+
+    // For open-toe footwear, paint an enclosed anatomical right-facing foot instep & toes underneath the straps!
+    if (isOpenToe && ty >= 1 && ty <= dh - 3) {
+      const footL = Math.max(1, tL + 1);
+      const footR = Math.max(footL, tR - 1);
+      for (let tx = footL; tx <= footR; tx += 1) {
+        const di = (ty * dw + tx) * 4;
+        const isToeCrease = tx >= dw - 5 && ty >= dh - 6;
+        od[di] = Math.round((isToeCrease ? 212 : 239) * shade);
+        od[di + 1] = Math.round((isToeCrease ? 149 : 179) * shade);
+        od[di + 2] = Math.round((isToeCrease ? 114 : 142) * shade);
+        od[di + 3] = 255;
+      }
+    }
+
+    if (sL < 0 || sR < sL) continue;
+    const spanT = Math.max(1, tR - tL);
+    const spanS = Math.max(1, sR - sL);
+    for (let tx = tL; tx <= tR; tx += 1) {
+      const sxf = sL + ((tx - tL) * spanS) / spanT;
+      let sx = Math.max(sL, Math.min(sR, Math.round(sxf)));
+      if (!isOpenToe && (sd[(sy * sw + sx) * 4 + 3] ?? 0) <= 45) {
+        for (let d = 1; d <= 5; d += 1) {
+          if (sx - d >= sL && (sd[(sy * sw + (sx - d)) * 4 + 3] ?? 0) > 45) {
+            sx -= d;
+            break;
+          }
+          if (sx + d <= sR && (sd[(sy * sw + (sx + d)) * 4 + 3] ?? 0) > 45) {
+            sx += d;
+            break;
+          }
+        }
+      }
+      const si = (sy * sw + sx) * 4;
+      if ((sd[si + 3] ?? 0) <= 45) continue;
+      const di = (ty * dw + tx) * 4;
+      const rr = sd[si] ?? 0;
+      const gg = sd[si + 1] ?? 0;
+      const bb = sd[si + 2] ?? 0;
+      if (rr + gg + bb > 90) {
+        od[di] = Math.round(rr * shade);
+        od[di + 1] = Math.round(gg * shade);
+        od[di + 2] = Math.round(bb * shade);
+      } else {
+        od[di] = rr;
+        od[di + 1] = gg;
+        od[di + 2] = bb;
+      }
+      od[di + 3] = 255;
+    }
+  }
+
+  // Crisp 1px `#18181b` pixel-art silhouette border around the sculpted 3/4 right-facing shoe
+  const alpha = new Uint8Array(dw * dh);
+  for (let i = 0; i < dw * dh; i += 1) {
+    alpha[i] = od[i * 4 + 3] ?? 0;
+  }
+  for (let y = 0; y < dh; y += 1) {
+    for (let x = 0; x < dw; x += 1) {
+      if ((alpha[y * dw + x] ?? 0) === 0) continue;
+      const edge =
+        x === 0 ||
+        x === dw - 1 ||
+        y === 0 ||
+        y === dh - 1 ||
+        (alpha[(y - 1) * dw + x] ?? 0) === 0 ||
+        (alpha[(y + 1) * dw + x] ?? 0) === 0 ||
+        (alpha[y * dw + x - 1] ?? 0) === 0 ||
+        (alpha[y * dw + x + 1] ?? 0) === 0;
+      if (edge) {
+        const di = (y * dw + x) * 4;
+        od[di] = 24;
+        od[di + 1] = 24;
+        od[di + 2] = 27;
+        od[di + 3] = 255;
+      }
+    }
+  }
+
+  octx.putImageData(imgData, 0, 0);
+  return out;
+};
+
+const paintEnclosedFrontOpenToeFoot = (
+  ctx: CanvasRenderingContext2D,
+  dx: number,
+  dy: number,
+  dw: number,
+  dh: number
+) => {
+  ctx.fillStyle = '#efb38e';
+  ctx.fillRect(dx + 3, dy + 1, Math.max(4, dw - 6), Math.max(4, dh - 3));
+  ctx.fillStyle = '#d49572';
+  ctx.fillRect(dx + 4, dy + dh - 5, Math.max(2, dw - 8), 2);
+};
+
+/**
+ * Strips the outer bowing flat-lay shoulder straps from `collection_black_backpack.webp` so rear view
+ * shows ONLY the sleek rounded backpack dome + front zippered pocket + top carry handle on the wearer's back!
+ */
+const extractBackpackDomeOnly = (trimmed: HTMLCanvasElement): HTMLCanvasElement => {
+  const sw = trimmed.width;
+  const sh = trimmed.height;
+  const out = document.createElement('canvas');
+  out.width = sw;
+  out.height = sh;
+  const sctx = trimmed.getContext('2d', { willReadFrequently: true });
+  const octx = out.getContext('2d');
+  if (!sctx || !octx || sw < 8 || sh < 8) return trimmed;
+
+  const imgData = sctx.getImageData(0, 0, sw, sh);
+  const d = imgData.data;
+  const midX = Math.floor(sw / 2);
+  const handleEndRow = Math.floor(sh * 0.14);
+  const handleMinX = Math.floor(sw * 0.39);
+  const handleMaxX = Math.ceil(sw * 0.61);
+
+  for (let y = 0; y < sh; y += 1) {
+    if (y < handleEndRow) {
+      for (let x = 0; x < sw; x += 1) {
+        if (x < handleMinX || x > handleMaxX) {
+          d[(y * sw + x) * 4 + 3] = 0;
+        }
+      }
+      continue;
+    }
+
+    // Walk left & right from midX across the connected central backpack body (bridging 1-2px zipper gaps)
+    let bodyL = midX;
+    while (bodyL > 0) {
+      const a1 = d[(y * sw + (bodyL - 1)) * 4 + 3] ?? 0;
+      const a2 = bodyL >= 2 ? (d[(y * sw + (bodyL - 2)) * 4 + 3] ?? 0) : 0;
+      if (a1 > 40 || a2 > 40) bodyL -= 1;
+      else break;
+    }
+    let bodyR = midX;
+    while (bodyR < sw - 1) {
+      const a1 = d[(y * sw + (bodyR + 1)) * 4 + 3] ?? 0;
+      const a2 = bodyR + 2 < sw ? (d[(y * sw + (bodyR + 2)) * 4 + 3] ?? 0) : 0;
+      if (a1 > 40 || a2 > 40) bodyR += 1;
+      else break;
+    }
+
+    for (let x = 0; x < sw; x += 1) {
+      if (x < bodyL || x > bodyR) {
+        d[(y * sw + x) * 4 + 3] = 0;
+      }
+    }
+  }
+  octx.putImageData(imgData, 0, 0);
+  return out;
+};
+
+const drawMirrored = (
+  ctx: CanvasRenderingContext2D,
+  src: CanvasImageSource,
+  sx: number,
+  sy: number,
+  sw: number,
+  sh: number,
+  dx: number,
+  dy: number,
+  dw: number,
+  dh: number
+) => {
+  ctx.save();
+  ctx.translate(dx * 2 + dw, 0);
+  ctx.scale(-1, 1);
+  ctx.drawImage(src, sx, sy, sw, sh, dx, dy, dw, dh);
+  ctx.restore();
+};
+
 export const placeCollectionOnAvatar = (
   image: HTMLImageElement,
   slot: ItemSlot,
@@ -771,11 +1251,33 @@ export const placeCollectionOnAvatar = (
 
   if (slot === 'head') {
     if (id === 'collection_music_cap') {
-      // Split-render at v=0.71 so the backwards cap sweatband sits cleanly at y=29..31 above eyebrows (y=34),
-      // while both studio headphone earcups extend down to y=49 and 100% cover the real ears (y=37..47)!
       const splitSy = Math.round(trimmed.height * 0.71);
       const lowSh = Math.max(1, trimmed.height - splitSy);
       const halfSw = Math.floor(trimmed.width / 2);
+      if (view === 'rear') {
+        // Rear view of backwards cap + headphones: crisp silver/black earcups & headband + black curved bill pointing backward!
+        drawMirrored(ctx, trimmed, 0, 0, trimmed.width, splitSy, 47, 5, 66, 27);
+        drawMirrored(ctx, trimmed, 0, splitSy, trimmed.width, lowSh, 47, 32, 66, 17);
+        // Replace front white sweatband & front logo (x=60..100, y=14..31) with dark rear cap panels + curved rear visor bill!
+        for (let ty = 13; ty <= 25; ty += 1) {
+          const hw = Math.round(17 + ((ty - 13) / 12) * 3);
+          ctx.fillStyle = ty === 13 ? '#18181b' : '#232730';
+          ctx.fillRect(80 - hw, ty, hw * 2, 1);
+        }
+        // Curved backwards cap bill projecting toward viewer (y=23..32, x=62..98)
+        for (let ty = 23; ty <= 32; ty += 1) {
+          const t = (ty - 23) / 9;
+          const hw = Math.round(18 - t * t * 4);
+          ctx.fillStyle = '#18181b';
+          ctx.fillRect(80 - hw - 1, ty, (hw + 1) * 2, 1);
+          if (ty > 23 && ty < 32) {
+            ctx.fillStyle = ty <= 26 ? '#353b47' : '#262b34';
+            ctx.fillRect(80 - hw, ty, hw * 2, 1);
+          }
+        }
+        outlineSilhouette(ctx, 45, 4, 70, 47);
+        return canvas;
+      }
       if (view === 'quarter') {
         ctx.drawImage(trimmed, 0, 0, trimmed.width, splitSy, 49, 5, 61, 27);
         ctx.drawImage(trimmed, 0, splitSy, halfSw, lowSh, 48, 32, 31, 17);
@@ -784,41 +1286,131 @@ export const placeCollectionOnAvatar = (
         ctx.drawImage(trimmed, 0, 0, trimmed.width, splitSy, 47, 5, 66, 27);
         ctx.drawImage(trimmed, 0, splitSy, trimmed.width, lowSh, 47, 32, 66, 17);
       }
-      if (view === 'rear') {
-        shadeRearSilhouette(ctx, 45, 4, 70, 47);
-      }
       outlineSilhouette(ctx, 45, 4, 70, 47);
       return canvas;
     }
 
-    let [x, y, width, height] =
-      view === 'rear' ? [49, 4, 62, 33] : view === 'quarter' ? [51, 4, 59, 32] : [49, 4, 62, 32];
+    if (view === 'rear') {
+      if (id === 'collection_ruby_tiara') {
+        // From behind: only the top gleaming gold & ruby spire peeks above the hair crown + dainty gold rear circlet clasp!
+        const peakSh = Math.max(1, Math.round(trimmed.height * 0.56));
+        drawMirrored(ctx, trimmed, 0, 0, trimmed.width, peakSh, 64, 3, 32, 10);
+        // Dainty gold rear headband clasp nestled across the back of the hair (y=20..22)
+        ctx.fillStyle = '#18181b';
+        ctx.fillRect(61, 20, 38, 4);
+        ctx.fillStyle = '#d97706';
+        ctx.fillRect(62, 21, 36, 2);
+        ctx.fillStyle = '#fef08a';
+        ctx.fillRect(77, 21, 6, 1);
+        outlineSilhouette(ctx, 62, 2, 36, 12);
+        return canvas;
+      }
+
+      if (id === 'collection_navy_cap') {
+        // Rear of a front-facing baseball cap: rounded navy dome (no front visor!), snapback keyhole cutout + strap!
+        const domeSh = Math.max(1, Math.round(trimmed.height * 0.72));
+        drawMirrored(ctx, trimmed, 0, 0, trimmed.width, domeSh, 50, 4, 60, 25);
+        // Carve half-moon snapback keyhole (x=75..85, y=22..27) so brown rear hair peeks through naturally!
+        for (let ty = 22; ty <= 27; ty += 1) {
+          const hw = ty === 22 ? 3 : ty === 23 ? 4 : 5;
+          ctx.clearRect(80 - hw, ty, hw * 2, 1);
+          ctx.fillStyle = '#18181b';
+          ctx.fillRect(80 - hw - 1, ty, 1, 1);
+          ctx.fillRect(80 + hw, ty, 1, 1);
+          if (ty === 22) ctx.fillRect(80 - hw, ty - 1, hw * 2, 1);
+        }
+        // Rear adjustable strap & brass slider across base of keyhole (y=27..29)
+        ctx.fillStyle = '#18181b';
+        ctx.fillRect(73, 26, 14, 4);
+        ctx.fillStyle = '#2a3d59';
+        ctx.fillRect(74, 27, 12, 2);
+        ctx.fillStyle = '#eab308';
+        ctx.fillRect(79, 27, 2, 2);
+        outlineSilhouette(ctx, 49, 3, 62, 28);
+        return canvas;
+      }
+
+      if (id === 'collection_clockwork_hat') {
+        // Rear of steampunk top hat: keep crisp rich leather & brass gears, replace front goggles with dark leather rear strap & brass buckle!
+        drawMirrored(ctx, trimmed, 0, 0, trimmed.width, trimmed.height, 47, 0, 66, 34);
+        ctx.fillStyle = '#18181b';
+        ctx.fillRect(58, 17, 44, 9);
+        ctx.fillStyle = '#4a2c18';
+        ctx.fillRect(59, 18, 42, 7);
+        ctx.fillStyle = '#6b3f22';
+        ctx.fillRect(60, 19, 40, 2);
+        // Neat rear brass strap buckle
+        ctx.fillStyle = '#18181b';
+        ctx.fillRect(77, 17, 6, 9);
+        ctx.fillStyle = '#d97706';
+        ctx.fillRect(78, 18, 4, 7);
+        ctx.fillStyle = '#4a2c18';
+        ctx.fillRect(79, 20, 2, 3);
+        outlineSilhouette(ctx, 47, 0, 66, 34);
+        return canvas;
+      }
+
+      if (id === 'collection_ruby_beret') {
+        // Horizontally mirror so tilted beret slopes left from behind, and smooth over the front gold star badge!
+        drawMirrored(ctx, trimmed, 0, 0, trimmed.width, trimmed.height, 49, 4, 62, 33);
+        const idata = ctx.getImageData(84, 15, 22, 14);
+        const bd = idata.data;
+        for (let i = 0; i < bd.length; i += 4) {
+          if ((bd[i + 3] ?? 0) > 100 && (bd[i] ?? 0) > 170 && (bd[i + 1] ?? 0) > 110) {
+            bd[i] = 152;
+            bd[i + 1] = 22;
+            bd[i + 2] = 48;
+          }
+        }
+        ctx.putImageData(idata, 84, 15);
+        outlineSilhouette(ctx, 49, 4, 62, 33);
+        return canvas;
+      }
+
+      // Beanies & Bucket Hats: mirror horizontally while keeping 100% crisp original pixel colors, knit ribs & holographic sheen!
+      const [rx, ry, rw, rh] =
+        id === 'collection_bunny_beanie'
+          ? [45, 5, 70, 37]
+          : id === 'collection_cream_beanie'
+            ? [49, 5, 62, 38]
+            : /bucket/.test(id)
+              ? [46, 4, 68, 39]
+              : [49, 4, 62, 33];
+      drawMirrored(ctx, trimmed, 0, 0, trimmed.width, trimmed.height, rx, ry, rw, rh);
+      if (id === 'collection_bunny_beanie') {
+        // Patch the tiny mirrored front cuff pin on bunny beanie with matching dark charcoal knit
+        const pdata = ctx.getImageData(54, 23, 12, 10);
+        const pd = pdata.data;
+        for (let i = 0; i < pd.length; i += 4) {
+          if ((pd[i + 3] ?? 0) > 100 && (pd[i] ?? 0) + (pd[i + 1] ?? 0) + (pd[i + 2] ?? 0) > 380) {
+            pd[i] = 42;
+            pd[i + 1] = 42;
+            pd[i + 2] = 48;
+          }
+        }
+        ctx.putImageData(pdata, 54, 23);
+      }
+      outlineSilhouette(ctx, rx, ry, rw, rh);
+      return canvas;
+    }
+
+    let [x, y, width, height] = view === 'quarter' ? [51, 4, 59, 32] : [49, 4, 62, 32];
     if (id === 'collection_ruby_tiara') {
-      [x, y, width, height] =
-        view === 'quarter' ? [61, 3, 41, 18] : view === 'rear' ? [58, 4, 44, 17] : [58, 3, 44, 18];
+      [x, y, width, height] = view === 'quarter' ? [61, 3, 41, 18] : [58, 3, 44, 18];
     } else if (id === 'collection_clockwork_hat') {
-      [x, y, width, height] =
-        view === 'quarter' ? [49, 0, 63, 33] : view === 'rear' ? [47, 0, 66, 34] : [47, 0, 66, 33];
+      [x, y, width, height] = view === 'quarter' ? [49, 0, 63, 33] : [47, 0, 66, 33];
     } else if (id === 'collection_navy_cap') {
-      [x, y, width, height] =
-        view === 'quarter' ? [51, 3, 59, 32] : view === 'rear' ? [49, 3, 62, 33] : [49, 3, 62, 32];
+      [x, y, width, height] = view === 'quarter' ? [51, 3, 59, 32] : [49, 3, 62, 32];
     } else if (id === 'collection_bunny_beanie') {
-      [x, y, width, height] =
-        view === 'quarter' ? [46, 5, 68, 36] : view === 'rear' ? [45, 5, 70, 37] : [45, 5, 70, 36];
+      [x, y, width, height] = view === 'quarter' ? [46, 5, 68, 36] : [45, 5, 70, 36];
     } else if (id === 'collection_cream_beanie') {
-      [x, y, width, height] =
-        view === 'quarter' ? [51, 5, 59, 37] : view === 'rear' ? [49, 5, 62, 38] : [49, 5, 62, 37];
+      [x, y, width, height] = view === 'quarter' ? [51, 5, 59, 37] : [49, 5, 62, 37];
     } else if (id === 'collection_ruby_beret') {
-      [x, y, width, height] =
-        view === 'quarter' ? [51, 4, 59, 32] : view === 'rear' ? [49, 4, 62, 33] : [49, 4, 62, 32];
+      [x, y, width, height] = view === 'quarter' ? [51, 4, 59, 32] : [49, 4, 62, 32];
     } else if (/bucket/.test(id)) {
-      [x, y, width, height] =
-        view === 'quarter' ? [48, 4, 64, 38] : view === 'rear' ? [46, 4, 68, 39] : [46, 4, 68, 38];
+      [x, y, width, height] = view === 'quarter' ? [48, 4, 64, 38] : [46, 4, 68, 38];
     }
     ctx.drawImage(trimmed, x, y, width, height);
-    if (view === 'rear') {
-      shadeRearSilhouette(ctx, Math.max(0, x), Math.max(0, y), width, height);
-    }
     outlineSilhouette(ctx, x, y, width, height);
     return canvas;
   }
@@ -832,26 +1424,37 @@ export const placeCollectionOnAvatar = (
   }
 
   if (slot === 'bottom') {
-    const [bx, by, bw, bh] = getBottomFitRect(id, view);
-    ctx.drawImage(trimmed, bx, by, bw, bh);
-    if (view === 'rear') {
-      shadeRearSilhouette(ctx, bx, by, bw, bh);
-    }
+    drawFittedBottom(ctx, trimmed, id, view);
     return canvas;
   }
 
   if (slot === 'shoes') {
     const spec = getShoeFitSpec(id);
     const [leftBox, rightBox] = extractIndividualShoePair(trimmed);
-    const qLeftShift = view === 'quarter' ? 1 : 0;
-    const qRightShift = view === 'quarter' ? 2 : 0;
+    if (view === 'quarter') {
+      // Sculpt crisp 3/4 right-facing side-profile shoes so BOTH shoes point right along the 3/4 character facing/run direction
+      // and weld their 16px ankle collars (52..67 & 92..107) directly under the character's ankles & pant cuffs!
+      const dh = spec.shoeH;
+      const backShoe = buildRightFacing34ShoeCanvas(trimmed, id, rightBox, 25, dh, 0.9);
+      const frontShoe = buildRightFacing34ShoeCanvas(trimmed, id, rightBox, 26, dh, 1.0);
+      const topY = 193 - dh;
+      ctx.drawImage(backShoe, 51, topY);
+      ctx.drawImage(frontShoe, 91, topY);
+      return canvas;
+    }
+
+    const isOpenToe = OPEN_TOE_COLLECTION_SHOES.has(id);
+    if (isOpenToe && view === 'front') {
+      paintEnclosedFrontOpenToeFoot(ctx, spec.leftX, spec.shoeY, spec.shoeW, spec.shoeH);
+      paintEnclosedFrontOpenToeFoot(ctx, spec.rightX, spec.shoeY, spec.shoeW, spec.shoeH);
+    }
     ctx.drawImage(
       trimmed,
       leftBox.x,
       leftBox.y,
       leftBox.w,
       leftBox.h,
-      spec.leftX + qLeftShift,
+      spec.leftX,
       spec.shoeY,
       spec.shoeW,
       spec.shoeH
@@ -862,11 +1465,13 @@ export const placeCollectionOnAvatar = (
       rightBox.y,
       rightBox.w,
       rightBox.h,
-      spec.rightX + qRightShift,
+      spec.rightX,
       spec.shoeY,
       spec.shoeW,
       spec.shoeH
     );
+    outlineSilhouette(ctx, spec.leftX - 1, spec.shoeY - 1, spec.shoeW + 2, spec.shoeH + 2);
+    outlineSilhouette(ctx, spec.rightX - 1, spec.shoeY - 1, spec.shoeW + 2, spec.shoeH + 2);
     return canvas;
   }
 
@@ -879,33 +1484,101 @@ export const placeCollectionOnAvatar = (
 
   if (id === 'collection_black_backpack') {
     if (view === 'rear') {
-      ctx.drawImage(trimmed, 54, 66, 52, 58);
-    } else {
-      // Back silhouette peeking behind shoulders + crisp front shoulder straps!
-      const shift = view === 'quarter' ? 1 : 0;
-      ctx.drawImage(trimmed, 52 + shift, 64, 56, 54);
+      // Extract ONLY the sleek rounded central backpack dome + pocket (stripping out the wide bowing flat-lay shoulder straps!)
+      const domeOnly = extractBackpackDomeOnly(trimmed);
+      // 1. Snug top shoulder-strap roots hooking cleanly over the wearer's left & right shoulders (y=65..72)
       ctx.fillStyle = '#18181b';
-      ctx.fillRect(59 + shift, 65, 5, 27);
-      ctx.fillRect(96 + shift, 65, 5, 27);
+      ctx.fillRect(63, 65, 5, 8);
+      ctx.fillRect(92, 65, 5, 8);
       ctx.fillStyle = '#2d3340';
-      ctx.fillRect(60 + shift, 66, 3, 25);
-      ctx.fillRect(97 + shift, 66, 3, 25);
+      ctx.fillRect(64, 66, 3, 7);
+      ctx.fillRect(93, 66, 3, 7);
+      // 2. Neat lower corner strap tabs wrapping forward under the armpits (y=104..108)
+      ctx.fillStyle = '#18181b';
+      ctx.fillRect(59, 104, 4, 5);
+      ctx.fillRect(97, 104, 4, 5);
+      ctx.fillStyle = '#272b36';
+      ctx.fillRect(60, 105, 2, 3);
+      ctx.fillRect(98, 105, 2, 3);
+      // 3. Sleek central backpack dome + pocket centered squarely inside the rear torso (x=61..99, y=68..115)
+      ctx.drawImage(domeOnly, 61, 68, 38, 47);
+      outlineSilhouette(ctx, 58, 64, 44, 53);
+    } else {
+      // Front & 3/4 view: ONLY two padded black shoulder straps + silver buckles crossing the front shoulders
+      // and curving neatly under the armpits (zero boxy grey side blocks sticking out past short sleeves!).
+      const q = view === 'quarter';
+      const lx = q ? 62 : 60;
+      const rx = 95;
+      ctx.fillStyle = '#18181b';
+      ctx.fillRect(lx, 66, 5, 27);
+      ctx.fillRect(rx, 66, 5, 27);
+      ctx.fillStyle = '#2d3340';
+      ctx.fillRect(lx + 1, 67, 3, 25);
+      ctx.fillRect(rx + 1, 67, 3, 25);
+      ctx.fillStyle = '#475569';
+      ctx.fillRect(lx + 2, 68, 1, 18);
+      ctx.fillRect(rx + 2, 68, 1, 18);
+      // Silver strap-adjuster buckles (y = 87..89)
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillRect(lx + 1, 87, 3, 2);
+      ctx.fillRect(rx + 1, 87, 3, 2);
+      // Lower webbing curving outward under left & right armpits (y = 93..98)
+      ctx.fillStyle = '#18181b';
+      ctx.fillRect(lx - 1, 93, 4, 5);
+      ctx.fillRect(rx + 2, 93, 4, 5);
+      ctx.fillStyle = '#272b36';
+      ctx.fillRect(lx, 93, 2, 4);
+      ctx.fillRect(rx + 3, 93, 2, 4);
     }
     return canvas;
   }
 
   if (id === 'collection_black_sling') {
-    // True diagonal crossbody bag across torso from left shoulder to right hip!
+    // True 3D crossbody sling bag: ONE single diagonal strap across chest + crescent pouch at hip (back strap hidden behind torso!)
     if (view === 'rear') {
-      ctx.save();
-      ctx.translate(GW, 0);
-      ctx.scale(-1, 1);
-      ctx.drawImage(trimmed, 58, 65, 46, 66);
-      ctx.restore();
-      shadeRearSilhouette(ctx, 50, 64, 60, 70);
+      // Back half of the single diagonal crossbody strap running from back-right shoulder (98,66) to back-left hip (58,102)
+      for (let ty = 66; ty <= 102; ty += 1) {
+        const t = (ty - 66) / 36;
+        const cx = Math.round(97 - t * 38);
+        ctx.fillStyle = '#18181b';
+        ctx.fillRect(cx - 2, ty, 5, 1);
+        ctx.fillStyle = '#262b38';
+        ctx.fillRect(cx - 1, ty, 3, 1);
+      }
     } else {
-      const sx = view === 'quarter' ? 60 : 58;
-      ctx.drawImage(trimmed, sx, 65, 47, 67);
+      const q = view === 'quarter' ? 2 : 0;
+      // 1. Single front diagonal strap from left shoulder (62,66) down-right into left clip of crescent pouch (76,104)
+      for (let ty = 66; ty <= 104; ty += 1) {
+        const t = (ty - 66) / 38;
+        const cx = Math.round(62 + q + t * 15);
+        ctx.fillStyle = '#18181b';
+        ctx.fillRect(cx - 2, ty, 5, 1);
+        ctx.fillStyle = '#2d3340';
+        ctx.fillRect(cx - 1, ty, 3, 1);
+        if (ty >= 70 && ty <= 94) {
+          ctx.fillStyle = '#475569';
+          ctx.fillRect(cx, ty, 1, 1);
+        }
+      }
+      // Crisp silver strap buckle at upper chest
+      const bx = Math.round(62 + q + ((81 - 66) / 38) * 15);
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillRect(bx - 1, 81, 3, 2);
+
+      // 2. Crop ONLY the crescent bag pouch (bottom 36% of trimmed, stripping out the flat-lay double-strap loop!)
+      const pouchSx = Math.floor(trimmed.width * 0.25);
+      const pouchSy = Math.floor(trimmed.height * 0.64);
+      const pouchSw = Math.max(1, trimmed.width - pouchSx);
+      const pouchSh = Math.max(1, trimmed.height - pouchSy);
+      const px = 72 + q;
+      const py = 99;
+      const pw = 31;
+      const ph = 19;
+      ctx.drawImage(trimmed, pouchSx, pouchSy, pouchSw, pouchSh, px, py, pw, ph);
+      // Right hip wrap tab tucking cleanly around the right waist edge
+      ctx.fillStyle = '#18181b';
+      ctx.fillRect(px + pw - 2, py + 1, 3, 5);
+      outlineSilhouette(ctx, px - 1, py - 1, pw + 3, ph + 2);
     }
     return canvas;
   }
@@ -918,22 +1591,15 @@ export const placeCollectionOnAvatar = (
   }
 
   if (id === 'collection_shiba_charms') {
-    // Cute Shiba Inu shoe charms perched right on left & right shoes!
+    // Cute Shiba Inu shoe charms perched right on the vamp of left & right shoes!
     const [leftCharm, rightCharm] = extractIndividualShoePair(trimmed);
-    const qL = view === 'quarter' ? 1 : 0;
-    const qR = view === 'quarter' ? 2 : 0;
-    ctx.drawImage(trimmed, leftCharm.x, leftCharm.y, leftCharm.w, leftCharm.h, 50 + qL, 180, 17, 14);
-    ctx.drawImage(
-      trimmed,
-      rightCharm.x,
-      rightCharm.y,
-      rightCharm.w,
-      rightCharm.h,
-      93 + qR,
-      180,
-      17,
-      14
-    );
+    if (view === 'quarter') {
+      ctx.drawImage(trimmed, rightCharm.x, rightCharm.y, rightCharm.w, rightCharm.h, 58, 178, 15, 13);
+      ctx.drawImage(trimmed, rightCharm.x, rightCharm.y, rightCharm.w, rightCharm.h, 98, 178, 15, 13);
+      return canvas;
+    }
+    ctx.drawImage(trimmed, leftCharm.x, leftCharm.y, leftCharm.w, leftCharm.h, 51, 178, 17, 14);
+    ctx.drawImage(trimmed, rightCharm.x, rightCharm.y, rightCharm.w, rightCharm.h, 92, 178, 17, 14);
     return canvas;
   }
 
@@ -962,8 +1628,47 @@ export const placeCollectionOnAvatar = (
   }
 
   if (/glasses|visor|rounds/.test(id)) {
-    const [gx, gy, gw, gh] = view === 'quarter' ? [65, 34, 37, 13] : [59, 34, 42, 13];
-    ctx.drawImage(trimmed, gx, gy, gw, gh);
+    // Strip folded flat-lay temple arms sticking up above the top rim (`v < vStart`) so zero antennae poke into hair!
+    const vStart =
+      id === 'collection_neon_visor' ? 0 : id === 'collection_gold_rounds' ? 0.16 : 0.29;
+    const sy0 = Math.round(trimmed.height * vStart);
+    const sh = Math.max(1, trimmed.height - sy0);
+    const armCore =
+      id === 'collection_gold_rounds'
+        ? '#eab308'
+        : id === 'collection_prism_glasses'
+          ? '#c084fc'
+          : id === 'collection_neon_visor'
+            ? '#38bdf8'
+            : '#78350f';
+
+    if (view === 'quarter') {
+      // 3/4 Front-Right eye anatomy: near-left eye x=71..85, nose bridge x=88, far-right eye x=92..100, near ear x=55..58!
+      const halfW = Math.floor(trimmed.width / 2);
+      // Crisp temple arm hooking straight from near-left frame hinge (70,39) onto near-left ear (56,38)
+      ctx.fillStyle = '#18181b';
+      ctx.fillRect(56, 37, 15, 3);
+      ctx.fillStyle = armCore;
+      ctx.fillRect(57, 38, 14, 1);
+      // Near-left lens (70..88) + foreshortened far-right lens (88..102) centered squarely over both 3/4 eyes (y=36..46)!
+      ctx.drawImage(trimmed, 0, sy0, halfW, sh, 70, 36, 18, 10);
+      ctx.drawImage(trimmed, halfW, sy0, trimmed.width - halfW, sh, 88, 36, 14, 10);
+      if (id !== 'collection_gold_rounds') {
+        outlineSilhouette(ctx, 69, 35, 34, 12);
+      }
+    } else {
+      // Front view eye anatomy: left eye x=64..75, nose bridge x=79.5, right eye x=84..95, ears x=55 & 104!
+      ctx.fillStyle = '#18181b';
+      ctx.fillRect(56, 38, 5, 3);
+      ctx.fillRect(99, 38, 5, 3);
+      ctx.fillStyle = armCore;
+      ctx.fillRect(57, 39, 4, 1);
+      ctx.fillRect(99, 39, 4, 1);
+      ctx.drawImage(trimmed, 0, sy0, trimmed.width, sh, 60, 36, 40, 10);
+      if (id !== 'collection_gold_rounds') {
+        outlineSilhouette(ctx, 59, 35, 42, 12);
+      }
+    }
     return canvas;
   }
 
@@ -983,57 +1688,99 @@ export const buildCollectionStrideStrip = (
   const strip = document.createElement('canvas');
   strip.width = GW * 4;
   strip.height = GH;
-  const ctx = strip.getContext('2d');
+  const ctx = strip.getContext('2d', { willReadFrequently: true });
   if (!ctx) return strip;
   ctx.imageSmoothingEnabled = false;
 
   const trimmed = trimCollectionImage(image, id);
 
-  if (slot === 'shoes') {
+  // True 4-beat 3/4 walk cycle ankle joint positions & pitch angles locked 1:1 to base_male_qtr_{stride_a, pass_a, stride_b, pass}!
+  // Positive Canvas2D rotation = clockwise (heel lifted, right-pointing toe pushing off ground);
+  // Negative Canvas2D rotation = counter-clockwise (heel strike forward, right-pointing toe angled dynamically upward!).
+  const WALK_ANKLE_JOINTS: Array<
+    [
+      { ankleX: number; ankleY: number; rot: number },
+      { ankleX: number; ankleY: number; rot: number },
+      boolean, // drawRightFirst (far leg behind near leg during crossover)
+    ]
+  > = [
+    [
+      { ankleX: 39, ankleY: 176, rot: 0.24 }, // stride_a: trailing foot pushing off toe (heel lifted)
+      { ankleX: 106, ankleY: 176, rot: -0.22 }, // stride_a: leading foot heel-strike forward (toe tilted up-right)
+      false,
+    ],
+    [
+      { ankleX: 70, ankleY: 178, rot: 0 }, // pass_a: planted center foot
+      { ankleX: 84, ankleY: 171, rot: 0.2 }, // pass_a: lifted passing foot crossing ankle!
+      false,
+    ],
+    [
+      { ankleX: 45, ankleY: 176, rot: 0.2 }, // stride_b: trailing foot pushing off
+      { ankleX: 102, ankleY: 176, rot: -0.18 }, // stride_b: leading foot heel-strike
+      true,
+    ],
+    [
+      { ankleX: 60, ankleY: 178, rot: 0 }, // pass_b: planted foot
+      { ankleX: 90, ankleY: 171, rot: 0.22 }, // pass_b: lifted passing foot swinging forward!
+      false,
+    ],
+  ];
+
+  if (slot === 'shoes' || id === 'collection_shiba_charms') {
+    const [, rightBox] = extractIndividualShoePair(trimmed);
+
+    if (id === 'collection_shiba_charms') {
+      const drawCharm = (ankleX: number, ankleY: number, rot: number) => {
+        ctx.save();
+        ctx.translate(Math.round(ankleX), Math.round(ankleY));
+        if (rot !== 0) ctx.rotate(rot);
+        ctx.drawImage(trimmed, rightBox.x, rightBox.y, rightBox.w, rightBox.h, -1, 1, 15, 13);
+        ctx.restore();
+      };
+      WALK_ANKLE_JOINTS.forEach(([lAnkle, rAnkle, rightFirst], fIdx) => {
+        const ox = fIdx * GW;
+        if (rightFirst) {
+          drawCharm(ox + rAnkle.ankleX, rAnkle.ankleY, rAnkle.rot);
+          drawCharm(ox + lAnkle.ankleX, lAnkle.ankleY, lAnkle.rot);
+        } else {
+          drawCharm(ox + lAnkle.ankleX, lAnkle.ankleY, lAnkle.rot);
+          drawCharm(ox + rAnkle.ankleX, rAnkle.ankleY, rAnkle.rot);
+        }
+      });
+      return strip;
+    }
+
     const spec = getShoeFitSpec(id);
-    const [leftBox, rightBox] = extractIndividualShoePair(trimmed);
-    const footPoses: Array<[[number, number], [number, number]]> = [
-      [
-        [41, 193],
-        [114, 193],
-      ],
-      [
-        [56, 195],
-        [103, 194],
-      ],
-      [
-        [48, 193],
-        [110, 193],
-      ],
-      [
-        [56, 195],
-        [104, 195],
-      ],
-    ];
-    footPoses.forEach(([lFoot, rFoot], fIdx) => {
+    const dh = spec.shoeH;
+    // Pivot directly around the shoe's ankle collar opening (pivotX = 8.5, pivotY = dh - 15) so the collar
+    // stays 100% welded inside the pant cuff / ankle across every stride & passing rotation!
+    const pivotX = 8.5;
+    const pivotY = Math.max(1, dh - 15);
+    const backShoe34 = buildRightFacing34ShoeCanvas(trimmed, id, rightBox, 25, dh, 0.9);
+    const frontShoe34 = buildRightFacing34ShoeCanvas(trimmed, id, rightBox, 26, dh, 1.0);
+
+    const drawPivoted34Shoe = (
+      shoeCanvas: HTMLCanvasElement,
+      ankleX: number,
+      ankleY: number,
+      rot: number
+    ) => {
+      ctx.save();
+      ctx.translate(Math.round(ankleX), Math.round(ankleY));
+      if (rot !== 0) ctx.rotate(rot);
+      ctx.drawImage(shoeCanvas, Math.round(-pivotX), Math.round(-pivotY));
+      ctx.restore();
+    };
+
+    WALK_ANKLE_JOINTS.forEach(([lAnkle, rAnkle, rightFirst], fIdx) => {
       const ox = fIdx * GW;
-      ctx.drawImage(
-        trimmed,
-        leftBox.x,
-        leftBox.y,
-        leftBox.w,
-        leftBox.h,
-        ox + Math.round(lFoot[0] - spec.shoeW / 2),
-        lFoot[1] - spec.shoeH,
-        spec.shoeW,
-        spec.shoeH
-      );
-      ctx.drawImage(
-        trimmed,
-        rightBox.x,
-        rightBox.y,
-        rightBox.w,
-        rightBox.h,
-        ox + Math.round(rFoot[0] - spec.shoeW / 2),
-        rFoot[1] - spec.shoeH,
-        spec.shoeW,
-        spec.shoeH
-      );
+      if (rightFirst) {
+        drawPivoted34Shoe(frontShoe34, ox + rAnkle.ankleX, rAnkle.ankleY, rAnkle.rot);
+        drawPivoted34Shoe(backShoe34, ox + lAnkle.ankleX, lAnkle.ankleY, lAnkle.rot);
+      } else {
+        drawPivoted34Shoe(backShoe34, ox + lAnkle.ankleX, lAnkle.ankleY, lAnkle.rot);
+        drawPivoted34Shoe(frontShoe34, ox + rAnkle.ankleX, rAnkle.ankleY, rAnkle.rot);
+      }
     });
     return strip;
   }
@@ -1042,25 +1789,26 @@ export const buildCollectionStrideStrip = (
     const qtrFrame = placeCollectionOnAvatar(image, 'bottom', id, 'quarter');
     const [bx, by, bw, bh] = getBottomFitRect(id, 'quarter');
     const isSkirt = /skirt|plaid_maxi/.test(id);
-    const waistH = Math.min(20, Math.round(bh * 0.3));
+    const waistH = Math.min(14, Math.round(bh * 0.22));
     const legY = by + waistH;
     const legH = Math.max(8, bh - waistH);
-    const midX = bx + Math.floor(bw / 2);
+    const midX = 80;
 
-    // 4-frame leg stride horizontal offsets at hem (sheared smoothly from hip down to ankle!)
-    const legSwings: Array<[number, number]> = [
-      [-15, 16], // stride_a: back leg -15px, front leg +16px
-      [-1, 1], // pass_a
-      [-10, 11], // stride_b
-      [0, 0], // pass_b
+    // 4-frame 3/4 walk cycle locked 1:1 to WALK_ANKLE_JOINTS (idle cuff centers: left 59.5, right 99.5, y=178)
+    // so pant cuffs & shorts stay permanently welded to the right-facing 3/4 shoes and character legs!
+    const legPoses: Array<[number, number, number, number, boolean]> = [
+      [-20, -2, 7, -2, false], // stride_a: left cuff -> 39.5, right cuff -> 106.5
+      [10, 0, -15, -7, false], // pass_a: planted left cuff -> 69.5, lifted passing right cuff -> 84.5!
+      [-15, -2, 3, -2, true], // stride_b: trailing left cuff -> 44.5, leading right cuff -> 102.5
+      [0, 0, -9, -7, false], // pass_b: planted left cuff -> 59.5, lifted passing right cuff -> 90.5!
     ];
 
-    legSwings.forEach(([lShift, rShift], fIdx) => {
+    legPoses.forEach(([lShift, lLift, rShift, rLift, rightFirst], fIdx) => {
       const ox = fIdx * GW;
-      // Waistband stays locked to hips
-      ctx.drawImage(qtrFrame, 0, by, GW, waistH, ox, by, GW, waistH);
+      const hipTwist = fIdx === 0 ? 1 : fIdx === 2 ? -1 : 0;
+      ctx.drawImage(qtrFrame, 0, by, GW, waistH + 1, ox + hipTwist, by, GW, waistH + 1);
 
-      const bands = 8;
+      const bands = 14;
       for (let b = 0; b < bands; b += 1) {
         const y0 = legY + Math.floor((b * legH) / bands);
         const y1 = legY + Math.floor(((b + 1) * legH) / bands);
@@ -1069,52 +1817,115 @@ export const buildCollectionStrideStrip = (
         const t = (b + 0.5) / bands;
 
         if (isSkirt) {
-          // Skirt flares & sways smoothly across the striding knees
-          const flareW = Math.round(bw + Math.abs(rShift - lShift) * 0.55 * t);
-          const flareX = Math.round(bx + ((lShift + rShift) * 0.4 * t) - (flareW - bw) / 2);
-          ctx.drawImage(qtrFrame, bx, y0, bw, bandH, ox + flareX, y0, flareW, bandH);
+          // Lively 4-beat skirt billow on strides & graceful gather on passing beats!
+          const flareDelta = fIdx === 0 ? 10 : fIdx === 2 ? 8 : fIdx === 1 ? -5 : -4;
+          const swayDx = fIdx === 0 ? 3 : fIdx === 2 ? -2 : fIdx === 3 ? 1 : 0;
+          const hemLift = (fIdx === 0 || fIdx === 2 ? -1 : 0) * Math.round(t);
+          const flareW = Math.max(24, Math.round(bw + flareDelta * t));
+          const flareX = Math.round(bx + swayDx * t - (flareW - bw) / 2);
+          ctx.drawImage(qtrFrame, bx, y0, bw, bandH, ox + flareX, y0 + hemLift, flareW, bandH);
         } else {
-          // Left & right pant legs pivot cleanly from hip to striding ankles!
+          // Bent-knee arc on lifted passing leg + crisp ankle stride!
+          const kneeArc = Math.sin(t * Math.PI);
           const lDx = Math.round(lShift * t);
-          const rDx = Math.round(rShift * t);
-          ctx.drawImage(qtrFrame, 0, y0, midX, bandH, ox + lDx, y0, midX, bandH);
-          ctx.drawImage(
-            qtrFrame,
-            midX,
-            y0,
-            GW - midX,
-            bandH,
-            ox + midX + rDx,
-            y0,
-            GW - midX,
-            bandH
-          );
+          const lDy = Math.round(lLift * t);
+          const rDx = Math.round(rShift * t + (fIdx === 1 || fIdx === 3 ? 3 * kneeArc : 0));
+          const rDy = Math.round(rLift * (0.45 * kneeArc + 0.55 * t));
+
+          const drawLeftBand = () =>
+            ctx.drawImage(qtrFrame, 0, y0, midX, bandH, ox + lDx, y0 + lDy, midX, bandH);
+          const drawRightBand = () =>
+            ctx.drawImage(
+              qtrFrame,
+              midX,
+              y0,
+              GW - midX,
+              bandH,
+              ox + midX + rDx,
+              y0 + rDy,
+              GW - midX,
+              bandH
+            );
+
+          if (rightFirst) {
+            drawRightBand();
+            drawLeftBand();
+          } else {
+            drawLeftBand();
+            drawRightBand();
+          }
         }
       }
+      outlineSilhouette(ctx, ox + 24, by - 1, 114, bh + 4);
     });
     return strip;
   }
 
-  // TOP 4-frame arm-swing stride strip
+  // TOP 4-frame pivoted shoulder-to-wrist arm-swing strip matching activeBase's real swinging arms!
   const qtrTop = placeCollectionOnAvatar(image, 'top', id, 'quarter');
-  const armOffsets: Array<[number, number, number, number]> = [
-    [3, -1, -1, 1],
-    [0, 0, 0, 0],
-    [-2, 1, 2, -1],
-    [0, 0, 0, 0],
+  const isShort = isShortSleeveCollectionTop(id);
+  // [nearWristDx, nearWristDy, farWristDx, farWristDy]
+  const armSwings: Array<[number, number, number, number]> = [
+    [13, -3, -7, -2], // stride_a: near-left arm swings FORWARD across body, far-right arm tucks BACK
+    [2, 0, -1, 0], // pass_a: arms pass neutral
+    [-11, -3, 11, -3], // stride_b: near-left arm swings BACK behind hip, far-right arm swings FORWARD!
+    [-2, 0, 2, 0], // pass_b: arms pass neutral
   ];
-  armOffsets.forEach(([ldx, ldy, rdx, rdy], fIdx) => {
+
+  const shoulderPivotY = 70;
+  const sleeveEndY = isShort ? 96 : 125;
+  const sleeveSpan = Math.max(1, 124 - shoulderPivotY);
+  const nearSplitX = 59;
+  const farSplitX = 97;
+
+  armSwings.forEach(([lWristDx, lWristDy, rWristDx, rWristDy], fIdx) => {
     const ox = fIdx * GW;
-    // Far sleeve -> Near sleeve -> Core torso
-    ctx.drawImage(qtrTop, 96, 0, GW - 96, GH, ox + 96 + rdx, rdy, GW - 96, GH);
-    ctx.drawImage(qtrTop, 0, 0, 60, GH, ox + ldx, ldy, 60, GH);
-    ctx.drawImage(qtrTop, 58, 0, 40, GH, ox + 58, 0, 40, GH);
+    const torsoTwist = fIdx === 0 ? 1 : fIdx === 2 ? -1 : 0;
+
+    const drawShearedSleeve = (
+      sx0: number,
+      sw: number,
+      wristDx: number,
+      wristDy: number
+    ) => {
+      const bands = 11;
+      const totalH = sleeveEndY - shoulderPivotY;
+      for (let b = 0; b < bands; b += 1) {
+        const y0 = shoulderPivotY + Math.floor((b * totalH) / bands);
+        const y1 = shoulderPivotY + Math.floor(((b + 1) * totalH) / bands);
+        const bh = y1 - y0;
+        if (bh <= 0) continue;
+        const t = Math.max(0, ((y0 + y1) * 0.5 - shoulderPivotY) / sleeveSpan);
+        const dx = Math.round(wristDx * t);
+        const dy = Math.round(wristDy * t * t);
+        ctx.drawImage(qtrTop, sx0, y0, sw, bh, ox + sx0 + dx, y0 + dy, sw, bh);
+      }
+    };
+
+    // 1. Far-right sleeve (behind torso)
+    drawShearedSleeve(farSplitX, GW - farSplitX, rWristDx, rWristDy);
+    // 2. Core collar & torso (with subtle counter-rotation twist)
+    ctx.drawImage(qtrTop, 0, 0, GW, shoulderPivotY, ox, 0, GW, shoulderPivotY);
+    ctx.drawImage(
+      qtrTop,
+      nearSplitX - 1,
+      shoulderPivotY,
+      farSplitX - nearSplitX + 2,
+      GH - shoulderPivotY,
+      ox + nearSplitX - 1 + torsoTwist,
+      shoulderPivotY,
+      farSplitX - nearSplitX + 2,
+      GH - shoulderPivotY
+    );
+    // 3. Near-left foreground sleeve (swings freely in front of hip on stride_a & behind hip on stride_b!)
+    drawShearedSleeve(0, nearSplitX, lWristDx, lWristDy);
+    outlineSilhouette(ctx, ox + 18, 60, 124, 72);
   });
   return strip;
 };
 
 /**
- * Generates a real 3-frame (480x200) front runway crossover catwalk strip for `collection_*` tops, bottoms, and shoes!
+ * Generates a real 3-frame (480x200) front runway crossover catwalk strip for `collection_*` tops, bottoms, shoes, and shoe charms!
  */
 export const buildCollectionCatwalkStrip = (
   image: HTMLImageElement,
@@ -1124,69 +1935,165 @@ export const buildCollectionCatwalkStrip = (
   const strip = document.createElement('canvas');
   strip.width = GW * 3;
   strip.height = GH;
-  const ctx = strip.getContext('2d');
+  const ctx = strip.getContext('2d', { willReadFrequently: true });
   if (!ctx) return strip;
   ctx.imageSmoothingEnabled = false;
 
   const trimmed = trimCollectionImage(image, id);
 
-  if (slot === 'shoes') {
+  if (slot === 'shoes' || id === 'collection_shiba_charms') {
+    const isCharm = id === 'collection_shiba_charms';
     const spec = getShoeFitSpec(id);
+    const pw = isCharm ? 17 : spec.shoeW;
+    const ph = isCharm ? 14 : spec.shoeH;
+    const yOff = isCharm ? -1 : 0;
+    const isOpenToe = !isCharm && OPEN_TOE_COLLECTION_SHOES.has(id);
     const [leftBox, rightBox] = extractIndividualShoePair(trimmed);
     const poses: Array<[[number, number], [number, number]]> = [
       [
-        [62, 195],
-        [98, 193],
+        [72, 193], // catwalk_l crossover
+        [90, 191],
       ],
       [
-        [62, 193],
-        [98, 195],
+        [76, 191], // catwalk_r crossover
+        [86, 193],
       ],
       [
-        [58, 195],
-        [102, 195],
+        [58, 193], // editorial contrapposto poise
+        [101, 193],
       ],
     ];
     poses.forEach(([lF, rF], idx) => {
       const ox = idx * GW;
-      ctx.drawImage(
-        trimmed,
-        leftBox.x,
-        leftBox.y,
-        leftBox.w,
-        leftBox.h,
-        ox + Math.round(lF[0] - spec.shoeW / 2),
-        lF[1] - spec.shoeH,
-        spec.shoeW,
-        spec.shoeH
-      );
-      ctx.drawImage(
-        trimmed,
-        rightBox.x,
-        rightBox.y,
-        rightBox.w,
-        rightBox.h,
-        ox + Math.round(rF[0] - spec.shoeW / 2),
-        rF[1] - spec.shoeH,
-        spec.shoeW,
-        spec.shoeH
-      );
+      const lx = ox + Math.round(lF[0] - pw / 2);
+      const ly = lF[1] + yOff - ph;
+      const rx = ox + Math.round(rF[0] - pw / 2);
+      const ry = rF[1] + yOff - ph;
+      if (isOpenToe) {
+        paintEnclosedFrontOpenToeFoot(ctx, lx, ly, pw, ph);
+        paintEnclosedFrontOpenToeFoot(ctx, rx, ry, pw, ph);
+      }
+      ctx.drawImage(trimmed, leftBox.x, leftBox.y, leftBox.w, leftBox.h, lx, ly, pw, ph);
+      ctx.drawImage(trimmed, rightBox.x, rightBox.y, rightBox.w, rightBox.h, rx, ry, pw, ph);
+      if (!isCharm) {
+        outlineSilhouette(ctx, lx - 1, ly - 1, pw + 2, ph + 2);
+        outlineSilhouette(ctx, rx - 1, ry - 1, pw + 2, ph + 2);
+      }
     });
     return strip;
   }
 
   const front = placeCollectionOnAvatar(image, slot, id, 'front');
   if (slot === 'bottom') {
-    // Crossover hip & leg poise across 3 runway beats
-    [1, -1, 0].forEach((sway, idx) => {
-      ctx.drawImage(front, idx * GW + sway, 0);
+    const [bx, by, bw, bh] = getBottomFitRect(id, 'front');
+    const isSkirt = /skirt|plaid_maxi/.test(id);
+    const waistH = Math.min(14, Math.round(bh * 0.22));
+    const legY = by + waistH;
+    const legH = Math.max(8, bh - waistH);
+    const midX = 80;
+
+    // Pose 0: catwalk_l scissor crossover | Pose 1: catwalk_r scissor crossover | Pose 2: editorial poise
+    const catPoses: Array<[number, number, number, boolean]> = [
+      [13, -11, -1, false],
+      [17, -14, 1, true],
+      [-1, 1, 0, false],
+    ];
+
+    catPoses.forEach(([lShift, rShift, hipSway, rightFirst], idx) => {
+      const ox = idx * GW;
+      ctx.drawImage(front, 0, by, GW, waistH + 1, ox + hipSway, by, GW, waistH + 1);
+      const bands = 12;
+      for (let b = 0; b < bands; b += 1) {
+        const y0 = legY + Math.floor((b * legH) / bands);
+        const y1 = legY + Math.floor(((b + 1) * legH) / bands);
+        const bandH = y1 - y0;
+        if (bandH <= 0) continue;
+        const t = (b + 0.5) / bands;
+        if (isSkirt) {
+          const taper = idx < 2 ? -4 * t : 2 * t;
+          const sway = (idx === 0 ? -3 : idx === 1 ? 3 : 0) * t;
+          const fw = Math.max(24, Math.round(bw + taper));
+          const fx = Math.round(bx + sway - (fw - bw) / 2);
+          ctx.drawImage(front, bx, y0, bw, bandH, ox + fx, y0, fw, bandH);
+        } else {
+          const lDx = Math.round(lShift * t);
+          const rDx = Math.round(rShift * t);
+          const drawL = () => ctx.drawImage(front, 0, y0, midX, bandH, ox + lDx, y0, midX, bandH);
+          const drawR = () =>
+            ctx.drawImage(front, midX, y0, GW - midX, bandH, ox + midX + rDx, y0, GW - midX, bandH);
+          if (rightFirst) {
+            drawR();
+            drawL();
+          } else {
+            drawL();
+            drawR();
+          }
+        }
+      }
+      outlineSilhouette(ctx, ox + 36, by - 1, 88, bh + 4);
     });
     return strip;
   }
 
-  // Top runway shoulder counter-poise
-  [-1, 1, 0].forEach((sway, idx) => {
-    ctx.drawImage(front, idx * GW + sway, 0);
+  // TOP 3-pose runway shoulder counter-poise & graceful arm swing
+  const isShort = isShortSleeveCollectionTop(id);
+  const shoulderPivotY = 70;
+  const sleeveEndY = isShort ? 96 : 125;
+  const sleeveSpan = Math.max(1, 124 - shoulderPivotY);
+  const leftSplit = 58;
+  const rightSplit = 102;
+  const catArms: Array<[number, number, number, number, number]> = [
+    [-3, -1, 4, -1, 1], // catwalk_l
+    [-5, -1, 7, -2, -1], // catwalk_r
+    [6, -3, 3, -1, 0], // editorial contrapposto
+  ];
+
+  catArms.forEach(([lDx, lDy, rDx, rDy, torsoDx], idx) => {
+    const ox = idx * GW;
+    ctx.drawImage(front, 0, 0, GW, shoulderPivotY, ox + torsoDx, 0, GW, shoulderPivotY);
+    ctx.drawImage(
+      front,
+      leftSplit - 1,
+      shoulderPivotY,
+      rightSplit - leftSplit + 2,
+      GH - shoulderPivotY,
+      ox + leftSplit - 1 + torsoDx,
+      shoulderPivotY,
+      rightSplit - leftSplit + 2,
+      GH - shoulderPivotY
+    );
+    const bands = 10;
+    const totalH = sleeveEndY - shoulderPivotY;
+    for (let b = 0; b < bands; b += 1) {
+      const y0 = shoulderPivotY + Math.floor((b * totalH) / bands);
+      const y1 = shoulderPivotY + Math.floor(((b + 1) * totalH) / bands);
+      const bh = y1 - y0;
+      if (bh <= 0) continue;
+      const t = Math.max(0, ((y0 + y1) * 0.5 - shoulderPivotY) / sleeveSpan);
+      ctx.drawImage(
+        front,
+        0,
+        y0,
+        leftSplit,
+        bh,
+        ox + Math.round(lDx * t),
+        y0 + Math.round(lDy * t),
+        leftSplit,
+        bh
+      );
+      ctx.drawImage(
+        front,
+        rightSplit,
+        y0,
+        GW - rightSplit,
+        bh,
+        ox + rightSplit + Math.round(rDx * t),
+        y0 + Math.round(rDy * t),
+        GW - rightSplit,
+        bh
+      );
+    }
+    outlineSilhouette(ctx, ox + 20, 60, 120, 72);
   });
   return strip;
 };

@@ -94,12 +94,6 @@ const SHORT_SLEEVE_TOP_IDS = new Set([
   'collection_sage_shirt',
 ]);
 
-const OPEN_TOE_COLLECTION_SHOES = new Set([
-  'collection_golden_heels',
-  'collection_brown_sandals',
-  'collection_tan_slippers',
-]);
-
 const hexToRgb = (hex: string): [number, number, number] => {
   const clean = hex.replace('#', '');
   const n = Number.parseInt(
@@ -122,26 +116,58 @@ const PENDING_COLLECTION_KEYS = new Set<string>();
 const FAILED_URLS = new Set<string>();
 const TINT_CACHE = new Map<string, HTMLCanvasElement>();
 const LOAD_LISTENERS = new Set<() => void>();
-const TOELESS_BASE_CACHE = new WeakMap<HTMLImageElement, HTMLImageElement>();
+const FOOT_MASKED_BASE_CACHE = new WeakMap<HTMLImageElement, HTMLImageElement>();
 
 /**
- * Only trims outermost bare toe tips (y >= 189) beneath closed collection footwear while preserving
- * 100% of the character's ankles and insteps (y = 171..188) so there is NEVER an ankle gap!
+ * Masks bare foot overhang (`y >= 178`), upturned heel-strike bare stride toes (`x >= 113, y >= 170`),
+ * and 1px outer ankle flare (`y = 172..177`) whenever ANY `collection_*` footwear is equipped, while keeping
+ * `y = 120..177` knees, shins, and ankles intact for shorts & skirts!
  */
-const getToelessBase = (base: HTMLImageElement): HTMLImageElement | null => {
-  const cached = TOELESS_BASE_CACHE.get(base);
+const getFootMaskedBase = (base: HTMLImageElement): HTMLImageElement | null => {
+  const cached = FOOT_MASKED_BASE_CACHE.get(base);
   if (cached) return cached.complete && cached.naturalWidth > 0 ? cached : null;
   const canvas = document.createElement('canvas');
   canvas.width = base.naturalWidth;
   canvas.height = base.naturalHeight;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (ctx && canvas.width > 0 && canvas.height > 0) {
     ctx.drawImage(base, 0, 0);
-    const toeStart = Math.floor((canvas.height * 189) / GH);
-    ctx.clearRect(0, toeStart, canvas.width, canvas.height - toeStart);
+    const sx = canvas.width / GW;
+    const sy = canvas.height / GH;
+    // 1. Clear full bare foot flare below the ankle joint (y >= 178)
+    const footStart = Math.floor(178 * sy);
+    ctx.clearRect(0, footStart, canvas.width, canvas.height - footStart);
+    // 2. Clear upturned heel-strike bare front toes on stride_a / stride_b (x >= 113, y = 170..178)
+    const strideToeX = Math.floor(113 * sx);
+    const strideToeY = Math.floor(170 * sy);
+    ctx.clearRect(strideToeX, strideToeY, canvas.width - strideToeX, footStart - strideToeY);
+    // 3. Shave 1 grid pixel off outermost ankle boundaries (y = 172..177) so ankles tuck 100% inside shoe collars
+    const ankleY0 = Math.floor(172 * sy);
+    const ankleH = Math.max(1, footStart - ankleY0);
+    const idata = ctx.getImageData(0, ankleY0, canvas.width, ankleH);
+    const d = idata.data;
+    const w = canvas.width;
+    const trimPx = Math.max(1, Math.round(sx));
+    for (let y = 0; y < ankleH; y += 1) {
+      let x = 0;
+      while (x < w) {
+        while (x < w && (d[(y * w + x) * 4 + 3] ?? 0) <= 20) x += 1;
+        if (x >= w) break;
+        const runStart = x;
+        while (x < w && (d[(y * w + x) * 4 + 3] ?? 0) > 20) x += 1;
+        const runEnd = x - 1;
+        if (runEnd - runStart + 1 > trimPx * 3) {
+          for (let k = 0; k < trimPx; k += 1) {
+            d[(y * w + (runStart + k)) * 4 + 3] = 0;
+            d[(y * w + (runEnd - k)) * 4 + 3] = 0;
+          }
+        }
+      }
+    }
+    ctx.putImageData(idata, 0, ankleY0);
   }
   const result = new Image();
-  TOELESS_BASE_CACHE.set(base, result);
+  FOOT_MASKED_BASE_CACHE.set(base, result);
   result.onload = () => {
     for (const fn of LOAD_LISTENERS) fn();
   };
@@ -149,13 +175,19 @@ const getToelessBase = (base: HTMLImageElement): HTMLImageElement | null => {
   return null;
 };
 
+const SPRITE_ASSET_VER = 'v=20261208c';
+
 const requestSpriteImage = (url: string, equippedHeadId?: string): HTMLImageElement | null => {
-  const collectionId = /\/(collection_[^/?#.]+)\.(?:png|webp)$/i.exec(url)?.[1];
+  const collectionId = /\/(collection_[^/?#.]+)\.(?:png|webp)(?:\?.*)?$/i.exec(url)?.[1];
   const collectionItem = collectionId ? getFashionItem(collectionId) : undefined;
   const headVariantSuffix =
     collectionItem?.id === 'collection_cream_headphones' ? `@h:${equippedHeadId ?? ''}` : '';
   const cacheKey = `${url}${headVariantSuffix}`;
-  const assetUrl = collectionItem?.assetPath ?? url;
+  const rawAssetUrl = collectionItem?.assetPath ?? url;
+  const assetUrl =
+    !collectionItem && (rawAssetUrl.includes('/items_back/') || rawAssetUrl.includes('/items_qtr/'))
+      ? `${rawAssetUrl}?${SPRITE_ASSET_VER}`
+      : rawAssetUrl;
   if (!assetUrl || FAILED_URLS.has(cacheKey)) return null;
 
   const existing = IMG_CACHE.get(cacheKey);
@@ -855,7 +887,12 @@ export const PixelCharacterCanvas = ({
       ) {
         urlsToWarm.push(`/assets/items_back/${it.slot}/${it.id}.png`);
       }
-      if (it.slot === 'top' || it.slot === 'bottom' || it.slot === 'shoes') {
+      if (
+        it.slot === 'top' ||
+        it.slot === 'bottom' ||
+        it.slot === 'shoes' ||
+        it.id === 'collection_shiba_charms'
+      ) {
         urlsToWarm.push(`/assets/items_stride/${it.slot}/${it.id}.png`);
         urlsToWarm.push(`/assets/items_catwalk/${it.slot}/${it.id}.png`);
       }
@@ -898,17 +935,48 @@ export const PixelCharacterCanvas = ({
     };
     LOAD_LISTENERS.add(onImgLoaded);
 
-    const trimClosedCollectionToes = Boolean(
-      shoes?.id.startsWith('collection_') && !OPEN_TOE_COLLECTION_SHOES.has(shoes.id)
+    const hasCollectionShoes = Boolean(shoes?.id.startsWith('collection_'));
+    const isFullCollectionPants = Boolean(
+      bottom?.id.startsWith('collection_') &&
+        (!/shorts|skirt/.test(bottom.id) || bottom.id === 'collection_plaid_maxi')
     );
 
     const img = (url: string | undefined): HTMLImageElement | null => {
       if (!url) return null;
       const sprite = requestSpriteImage(url, headId);
-      if (sprite && trimClosedCollectionToes && url.startsWith('/assets/character/')) {
-        return getToelessBase(sprite) ?? sprite;
+      if (sprite && hasCollectionShoes && url.startsWith('/assets/character/')) {
+        return getFootMaskedBase(sprite) ?? sprite;
       }
       return sprite;
+    };
+
+    const drawStandingLowerBase = (
+      baseSprite: HTMLImageElement,
+      startY: number,
+      handEndY: number,
+      dy: number,
+      flip: boolean,
+      skipLeftHand: boolean,
+      skipBothHands: boolean
+    ) => {
+      const bw = baseSprite.naturalWidth;
+      const bh = baseSprite.naturalHeight;
+      const hSpan = Math.max(0, handEndY - startY);
+      if (hSpan > 0 && !skipBothHands) {
+        if (!skipLeftHand) {
+          drawGridSlice(ctx, baseSprite, bw, bh, 0, startY, 54, hSpan, 0, dy, flip);
+        }
+        drawGridSlice(ctx, baseSprite, bw, bh, 104, startY, GW - 104, hSpan, 0, dy, flip);
+      }
+      if (!isFullCollectionPants) {
+        if (hSpan > 0) {
+          drawGridSlice(ctx, baseSprite, bw, bh, 54, startY, 50, hSpan, 0, dy, flip);
+        }
+        drawGridSlice(ctx, baseSprite, bw, bh, 0, handEndY, GW, GH - handEndY, 0, dy, flip);
+      } else if (!hasCollectionShoes) {
+        // Wearing full collection pants + classic shoes: only draw foot pixels inside classic shoes (y >= 180)
+        drawGridSlice(ctx, baseSprite, bw, bh, 0, 180, GW, GH - 180, 0, dy, flip);
+      }
     };
 
     const drawHairUnderCollectionHat = (
@@ -995,49 +1063,19 @@ export const PixelCharacterCanvas = ({
             : undefined;
         const backAcc = backAccUrl ? img(backAccUrl) : null;
 
+        const isCollectionLongTop = Boolean(
+          top?.id.startsWith('collection_') && !isShortSleeveCollectionTop(top.id)
+        );
         if (backBase) {
-          if (isBoba) {
-            drawGridSlice(
-              ctx,
-              backBase,
-              backBase.naturalWidth,
-              backBase.naturalHeight,
-              54,
-              120,
-              GW - 54,
-              22,
-              0,
-              hopOffset,
-              flipRear
-            );
-            drawGridSlice(
-              ctx,
-              backBase,
-              backBase.naturalWidth,
-              backBase.naturalHeight,
-              0,
-              142,
-              GW,
-              58,
-              0,
-              hopOffset,
-              flipRear
-            );
-          } else {
-            drawGridSlice(
-              ctx,
-              backBase,
-              backBase.naturalWidth,
-              backBase.naturalHeight,
-              0,
-              120,
-              GW,
-              80,
-              0,
-              hopOffset,
-              flipRear
-            );
-          }
+          drawStandingLowerBase(
+            backBase,
+            120,
+            142,
+            hopOffset,
+            flipRear,
+            isBoba,
+            isCollectionLongTop
+          );
           drawBaseMaskedForCollectionTop(
             ctx,
             backBase,
@@ -1118,13 +1156,19 @@ export const PixelCharacterCanvas = ({
           drawGridSlice(ctx, qtrAcc, qtrAcc.naturalWidth, qtrAcc.naturalHeight, 102, 0, GW - 102, GH, 0, chestDy, flip);
         }
 
+        const isCollectionLongTopQtr = Boolean(
+          top?.id.startsWith('collection_') && !isShortSleeveCollectionTop(top.id)
+        );
         if (qtrBase) {
-          if (isBoba) {
-            drawGridSlice(ctx, qtrBase, qtrBase.naturalWidth, qtrBase.naturalHeight, 0, 141, GW, 59, 0, hopOffset, flip);
-            drawGridSlice(ctx, qtrBase, qtrBase.naturalWidth, qtrBase.naturalHeight, 54, 118, GW - 54, 23, 0, hopOffset, flip);
-          } else {
-            drawGridSlice(ctx, qtrBase, qtrBase.naturalWidth, qtrBase.naturalHeight, 0, 118, GW, 82, 0, hopOffset, flip);
-          }
+          drawStandingLowerBase(
+            qtrBase,
+            118,
+            141,
+            hopOffset,
+            flip,
+            isBoba,
+            isCollectionLongTopQtr
+          );
           drawBaseMaskedForCollectionTop(ctx, qtrBase, top, headTopClip, 120, 0, chestDy, flip, isBoba);
         }
 
@@ -1149,7 +1193,7 @@ export const PixelCharacterCanvas = ({
 
         if (accessory?.id === 'collection_black_backpack' && qtrAcc) {
           // Front shoulder straps on top of jacket shoulders!
-          drawGridSlice(ctx, qtrAcc, qtrAcc.naturalWidth, qtrAcc.naturalHeight, 58, 64, 44, 30, 0, chestDy, flip);
+          drawGridSlice(ctx, qtrAcc, qtrAcc.naturalWidth, qtrAcc.naturalHeight, 58, 64, 44, 38, 0, chestDy, flip);
         }
 
         if (blinkClosed && !eyewear && (!head || !COVERED_EYES_HEAD_IDS.has(head.id))) {
@@ -1197,13 +1241,19 @@ export const PixelCharacterCanvas = ({
         drawGridSlice(ctx, fAcc, fAcc.naturalWidth, fAcc.naturalHeight, 102, 0, GW - 102, GH, useEditorial ? 1 : 0, chestDy);
       }
 
+      const isCollectionLongTopFront = Boolean(
+        top?.id.startsWith('collection_') && !isShortSleeveCollectionTop(top.id)
+      );
       if (frontBase) {
-        if (isBoba) {
-          drawGridSlice(ctx, frontBase, frontBase.naturalWidth, frontBase.naturalHeight, 0, 141, GW, 59, 0, hopOffset);
-          drawGridSlice(ctx, frontBase, frontBase.naturalWidth, frontBase.naturalHeight, 54, 118, GW - 54, 23, 0, hopOffset);
-        } else {
-          drawGridSlice(ctx, frontBase, frontBase.naturalWidth, frontBase.naturalHeight, 0, 118, GW, 82, 0, hopOffset);
-        }
+        drawStandingLowerBase(
+          frontBase,
+          118,
+          141,
+          hopOffset,
+          false,
+          isBoba,
+          isCollectionLongTopFront
+        );
         drawBaseMaskedForCollectionTop(ctx, frontBase, top, headTopClip, 120, 0, chestDy, false, isBoba);
       }
 
@@ -1238,7 +1288,7 @@ export const PixelCharacterCanvas = ({
       }
 
       if (accessory?.id === 'collection_black_backpack' && fAcc) {
-        drawGridSlice(ctx, fAcc, fAcc.naturalWidth, fAcc.naturalHeight, 58, 64, 44, 30, useEditorial ? 1 : 0, chestDy);
+        drawGridSlice(ctx, fAcc, fAcc.naturalWidth, fAcc.naturalHeight, 58, 64, 44, 38, useEditorial ? 1 : 0, chestDy);
       }
 
       if (blinkClosed && !eyewear && (!head || !COVERED_EYES_HEAD_IDS.has(head.id))) {
@@ -1292,6 +1342,10 @@ export const PixelCharacterCanvas = ({
       const qtrHead = (head ? img(`/assets/items_qtr/head/${head.id}.png`) : null) ?? img(head?.assetPath);
       const qtrAccUrl = accessory ? `/assets/items_qtr/accessory/${accessory.id}.png` : undefined;
       const qtrAcc = (qtrAccUrl ? img(qtrAccUrl) : null) ?? img(accessory?.assetPath);
+      const strideAcc =
+        accessory?.id === 'collection_shiba_charms'
+          ? (img(`/assets/items_stride/accessory/${accessory.id}.png`) ?? qtrAcc)
+          : null;
       const qtrTop = (top ? img(`/assets/items_qtr/top/${top.id}.png`) : null) ?? img(top?.assetPath);
       const strideTop = (top ? img(`/assets/items_stride/top/${top.id}.png`) : null) ?? qtrTop;
       const qtrBot =
@@ -1324,10 +1378,12 @@ export const PixelCharacterCanvas = ({
       );
 
       if (activeBase) {
+        const legSliceY = isFullCollectionPants ? (hasCollectionShoes ? GH : 180) : 126;
+        const legSliceH = Math.max(0, GH - legSliceY);
         if (holdsLeftProp) {
-          // Striding legs ONLY below y=126 + far-right swinging arm (x >= 96, y = 65..138) from activeBase,
-          // welded to baseIdle's steady torso & near-left carrying arm (ZERO phantom belly-fist, ZERO 3rd arm!)
-          drawGridSlice(ctx, activeBase, activeBase.naturalWidth, activeBase.naturalHeight, 0, 126, GW, 74, 0, footLiftDy);
+          if (legSliceH > 0) {
+            drawGridSlice(ctx, activeBase, activeBase.naturalWidth, activeBase.naturalHeight, 0, legSliceY, GW, legSliceH, 0, footLiftDy);
+          }
           if (!isCollectionLongTop) {
             drawGridSlice(ctx, activeBase, activeBase.naturalWidth, activeBase.naturalHeight, 96, 65, GW - 96, 73, 0, torsoBounce);
           }
@@ -1338,7 +1394,26 @@ export const PixelCharacterCanvas = ({
             }
           }
         } else {
-          drawGridSlice(ctx, activeBase, activeBase.naturalWidth, activeBase.naturalHeight, 0, 124, GW, 76, 0, footLiftDy);
+          if (isCollectionLongTop) {
+            // Mask activeBase's bare swinging fists (y=120..140, x < 50 & x > 106) so ONLY cuff hands render at the jacket cuffs!
+            if (!isFullCollectionPants) {
+              drawGridSlice(ctx, activeBase, activeBase.naturalWidth, activeBase.naturalHeight, 48, 124, 60, 18, 0, footLiftDy);
+              drawGridSlice(ctx, activeBase, activeBase.naturalWidth, activeBase.naturalHeight, 0, 142, GW, 58, 0, footLiftDy);
+            } else if (!hasCollectionShoes) {
+              drawGridSlice(ctx, activeBase, activeBase.naturalWidth, activeBase.naturalHeight, 0, 180, GW, 20, 0, footLiftDy);
+            }
+          } else {
+            if (!isFullCollectionPants) {
+              drawGridSlice(ctx, activeBase, activeBase.naturalWidth, activeBase.naturalHeight, 0, 124, GW, 76, 0, footLiftDy);
+            } else {
+              // Keep swinging forearms/hands (x < 52 & x >= 104 at y = 124..140) while masking all bare leg/foot pixels!
+              drawGridSlice(ctx, activeBase, activeBase.naturalWidth, activeBase.naturalHeight, 0, 124, 52, 16, 0, torsoBounce);
+              drawGridSlice(ctx, activeBase, activeBase.naturalWidth, activeBase.naturalHeight, 104, 124, GW - 104, 16, 0, torsoBounce);
+              if (!hasCollectionShoes) {
+                drawGridSlice(ctx, activeBase, activeBase.naturalWidth, activeBase.naturalHeight, 0, 180, GW, 20, 0, footLiftDy);
+              }
+            }
+          }
           drawBaseMaskedForCollectionTop(ctx, activeBase, top, headTopClip, 125, 0, torsoBounce, false, false);
         }
       }
@@ -1391,9 +1466,9 @@ export const PixelCharacterCanvas = ({
 
       drawCollectionNeckCollarWrap(ctx, baseIdle ?? activeBase, top, true, 0, torsoBounce, false);
       const lSwing: [number, number] =
-        poseIdx === 0 ? [3, -1] : poseIdx === 2 ? [-2, 1] : [0, 0];
+        poseIdx === 0 ? [13, -3] : poseIdx === 1 ? [2, 0] : poseIdx === 2 ? [-11, -3] : [-2, 0];
       const rSwing: [number, number] =
-        poseIdx === 0 ? [-1, 1] : poseIdx === 2 ? [2, -1] : [0, 0];
+        poseIdx === 0 ? [-7, -2] : poseIdx === 1 ? [-1, 0] : poseIdx === 2 ? [11, -3] : [2, 0];
       drawCollectionSleeveCuffHands(
         ctx,
         top,
@@ -1407,7 +1482,7 @@ export const PixelCharacterCanvas = ({
       );
 
       if (accessory?.id === 'collection_black_backpack' && qtrAcc) {
-        drawGridSlice(ctx, qtrAcc, qtrAcc.naturalWidth, qtrAcc.naturalHeight, 58, 64, 44, 30, 0, torsoBounce);
+        drawGridSlice(ctx, qtrAcc, qtrAcc.naturalWidth, qtrAcc.naturalHeight, 58, 64, 44, 38, 0, torsoBounce);
       }
 
       // HEAD & SPINNING PIXEL PROPELLER
@@ -1416,11 +1491,15 @@ export const PixelCharacterCanvas = ({
         drawHeadWithPixelPropeller(ctx, head, qtrHead, propQtr, propFrame8, 0, torsoBounce, false, true);
       }
 
-      // FRONT ACCESSORIES (Welded 1:1 with carrying hand!)
+      // FRONT ACCESSORIES (Welded 1:1 with carrying hand & striding feet!)
       if (!isBackAccessory && qtrAcc) {
         if (accessory?.id === 'collection_shiba_charms') {
-          const charmDx = poseIdx === 0 ? 4 : poseIdx === 2 ? -2 : 0;
-          drawFullGrid(ctx, qtrAcc, charmDx, footLiftDy);
+          if (strideAcc && getStripFrameCount(strideAcc) >= 4) {
+            drawStripPose(ctx, strideAcc, poseIdx, 0, footLiftDy);
+          } else {
+            const charmDx = poseIdx === 0 ? 4 : poseIdx === 2 ? -2 : 0;
+            drawFullGrid(ctx, qtrAcc, charmDx, footLiftDy);
+          }
         } else if (eyewear) {
           drawFullGrid(ctx, qtrAcc, 0, torsoBounce);
         } else if (isBoba) {
@@ -1429,7 +1508,8 @@ export const PixelCharacterCanvas = ({
             : qtrAcc;
           drawFullGrid(ctx, accSrc, 0, torsoBounce);
         } else if (isLeftBag) {
-          drawFullGrid(ctx, qtrAcc, 0, torsoBounce);
+          const bagSwayDx = accessory?.id === 'collection_canvas_tote' ? ([2, 0, -2, 0][poseIdx] ?? 0) : 0;
+          drawFullGrid(ctx, qtrAcc, bagSwayDx, torsoBounce);
           if (baseIdle && accessory?.id !== 'acc_us_foam_finger') {
             drawGridSlice(ctx, baseIdle, baseIdle.naturalWidth, baseIdle.naturalHeight, 37, 122, 13, 10, 0, torsoBounce);
           }
@@ -1463,6 +1543,10 @@ export const PixelCharacterCanvas = ({
 
       const fHead = img(head?.assetPath);
       const fAcc = img(accessory?.assetPath);
+      const catAcc =
+        accessory?.id === 'collection_shiba_charms'
+          ? (img(`/assets/items_catwalk/accessory/${accessory.id}.png`) ?? fAcc)
+          : null;
       const fTop = img(top?.assetPath);
       const catTop = (top ? img(`/assets/items_catwalk/top/${top.id}.png`) : null) ?? fTop;
       const fBot = img(bottom?.assetPath);
@@ -1484,8 +1568,14 @@ export const PixelCharacterCanvas = ({
       );
 
       if (activeBase) {
-        drawGridSlice(ctx, activeBase, activeBase.naturalWidth, activeBase.naturalHeight, 0, 143, GW, 57, hipSwayDx, footLiftDy);
-        drawGridSlice(ctx, activeBase, activeBase.naturalWidth, activeBase.naturalHeight, 54, 118, 53, 25, hipSwayDx, footLiftDy);
+        if (isFullCollectionPants) {
+          if (!hasCollectionShoes) {
+            drawGridSlice(ctx, activeBase, activeBase.naturalWidth, activeBase.naturalHeight, 0, 180, GW, 20, hipSwayDx, footLiftDy);
+          }
+        } else {
+          drawGridSlice(ctx, activeBase, activeBase.naturalWidth, activeBase.naturalHeight, 0, 143, GW, 57, hipSwayDx, footLiftDy);
+          drawGridSlice(ctx, activeBase, activeBase.naturalWidth, activeBase.naturalHeight, 54, 118, 53, 25, hipSwayDx, footLiftDy);
+        }
         if (!isCollectionLongTop) {
           drawGridSlice(ctx, activeBase, activeBase.naturalWidth, activeBase.naturalHeight, 107, 118, GW - 107, 25, shoulderCounterDx, torsoBounce);
         }
@@ -1549,6 +1639,10 @@ export const PixelCharacterCanvas = ({
       }
 
       drawCollectionNeckCollarWrap(ctx, frontBase ?? activeBase, top, false, shoulderCounterDx, torsoBounce, false);
+      const catLSwing: [number, number] =
+        catPose === 0 ? [-3, -1] : catPose === 1 ? [-5, -1] : [0, 0];
+      const catRSwing: [number, number] =
+        catPose === 0 ? [4, -1] : catPose === 1 ? [7, -2] : [0, 0];
       drawCollectionSleeveCuffHands(
         ctx,
         top,
@@ -1556,11 +1650,13 @@ export const PixelCharacterCanvas = ({
         shoulderCounterDx,
         torsoBounce,
         false,
-        isBoba || isLeftBag
+        isBoba || isLeftBag,
+        catLSwing,
+        catRSwing
       );
 
       if (accessory?.id === 'collection_black_backpack' && fAcc) {
-        drawGridSlice(ctx, fAcc, fAcc.naturalWidth, fAcc.naturalHeight, 58, 64, 44, 30, shoulderCounterDx, torsoBounce);
+        drawGridSlice(ctx, fAcc, fAcc.naturalWidth, fAcc.naturalHeight, 58, 64, 44, 38, shoulderCounterDx, torsoBounce);
       }
 
       if (fHead) {
@@ -1569,11 +1665,15 @@ export const PixelCharacterCanvas = ({
       }
       if (!isBackAccessory && fAcc) {
         const isShoeCharm = accessory?.id === 'collection_shiba_charms';
-        const accSrc =
-          isBoba && accessory?.assetPath
-            ? getSleevedBobaCanvas(accessory.assetPath, fAcc, top)
-            : fAcc;
-        drawFullGrid(ctx, accSrc, isShoeCharm ? hipSwayDx : shoulderCounterDx, isShoeCharm ? footLiftDy : torsoBounce);
+        if (isShoeCharm && catPose >= 0 && catAcc && getStripFrameCount(catAcc) >= 2) {
+          drawStripPose(ctx, catAcc, catPose, hipSwayDx, 0);
+        } else {
+          const accSrc =
+            isBoba && accessory?.assetPath
+              ? getSleevedBobaCanvas(accessory.assetPath, fAcc, top)
+              : fAcc;
+          drawFullGrid(ctx, accSrc, isShoeCharm ? hipSwayDx : shoulderCounterDx, isShoeCharm ? footLiftDy : torsoBounce);
+        }
         if (isLeftBag && accessory?.id !== 'acc_us_foam_finger' && frontBase) {
           drawGridSlice(ctx, frontBase, frontBase.naturalWidth, frontBase.naturalHeight, 35, 118, 13, 12, shoulderCounterDx, torsoBounce);
         }
@@ -1626,13 +1726,18 @@ export const PixelCharacterCanvas = ({
       if (backBase) {
         const bw = backBase.naturalWidth;
         const bh = backBase.naturalHeight;
-        drawGridSlice(ctx, backBase, bw, bh, 0, 122, 80, 78, hipSway, leftLegLift, flipRear);
-        drawGridSlice(ctx, backBase, bw, bh, 80, 122, 80, 78, hipSway, rightLegLift, flipRear);
+        if (!isFullCollectionPants) {
+          drawGridSlice(ctx, backBase, bw, bh, 53, 122, 27, 78, hipSway, leftLegLift, flipRear);
+          drawGridSlice(ctx, backBase, bw, bh, 80, 122, 27, 78, hipSway, rightLegLift, flipRear);
+        } else if (!hasCollectionShoes) {
+          drawGridSlice(ctx, backBase, bw, bh, 40, 180, 40, 20, hipSway, leftLegLift, flipRear);
+          drawGridSlice(ctx, backBase, bw, bh, 80, 180, 40, 20, hipSway, rightLegLift, flipRear);
+        }
         if (!isBoba && !isCollectionLongTop) {
-          drawGridSlice(ctx, backBase, bw, bh, 0, 65, 53, 57, qtrRearShift, torsoDy + leftArmSwingDy, flipRear);
+          drawGridSlice(ctx, backBase, bw, bh, 0, 65, 53, 73, qtrRearShift, torsoDy + leftArmSwingDy, flipRear);
         }
         if (!isCollectionLongTop) {
-          drawGridSlice(ctx, backBase, bw, bh, 107, 65, 53, 57, qtrRearShift, torsoDy + rightArmSwingDy, flipRear);
+          drawGridSlice(ctx, backBase, bw, bh, 107, 65, 53, 73, qtrRearShift, torsoDy + rightArmSwingDy, flipRear);
         }
         drawGridSlice(ctx, backBase, bw, bh, 51, headTopClip, 58, 123 - headTopClip, qtrRearShift, torsoDy, flipRear);
       }

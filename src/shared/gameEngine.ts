@@ -351,11 +351,16 @@ export const evaluateOutfitStats = (
     }
 
     if (item.traitType === 'base_boost') {
-      traitBonusScore += 12;
-      activeTraitNotes.push(`${item.name}: +12 Base`);
-    } else if (item.traitType === 'tech_synergy' && buffs.some((b) => b.topic === 'science')) {
-      traitBonusScore += 18;
-      activeTraitNotes.push(`${item.name}: +18 Science Synergy`);
+      const boost = item.rarity === 'rare' ? 15 : 12;
+      traitBonusScore += boost;
+      activeTraitNotes.push(`${item.name}: +${boost} Base`);
+    } else if (
+      item.traitType === 'tech_synergy' &&
+      (buffs.some((b) => b.topic === 'science') || hardCorrectCount > 0)
+    ) {
+      const boost = item.rarity === 'rare' ? 20 : 18;
+      traitBonusScore += boost;
+      activeTraitNotes.push(`${item.name}: +${boost} Tech Synergy`);
     } else if (
       item.traitType === 'crowd_pop' &&
       buffs.some((b) => b.topic === 'pop' || b.topic === 'language')
@@ -366,8 +371,22 @@ export const evaluateOutfitStats = (
       item.traitType === 'wildcard_spike' &&
       (distinctStyles.size >= 3 || hardCorrectCount > 0)
     ) {
-      traitBonusScore += 16;
-      activeTraitNotes.push(`${item.name}: +16 Oddball Spike`);
+      const boost = item.rarity === 'rare' ? 22 : 18;
+      traitBonusScore += boost;
+      activeTraitNotes.push(`${item.name}: +${boost} Oddball Spike`);
+    } else if (
+      item.traitType === 'aura_amp' &&
+      buffs.some((b) => b.topic === 'language' || b.topic === 'pop')
+    ) {
+      traitBonusScore += 12;
+      activeTraitNotes.push(`${item.name}: +12 Street Hype`);
+    } else if (
+      item.traitType === 'safe_step' &&
+      item.id.startsWith('collection_') &&
+      buffs.length > 0
+    ) {
+      traitBonusScore += 10;
+      activeTraitNotes.push(`${item.name}: +10 Steady Stride`);
     }
   }
 
@@ -2125,13 +2144,19 @@ export const simulateRunwayContest = (params: {
           Math.round(c.auraPoints * 0.35) +
           Math.round(upgradeStageBonus * 0.5);
       } else if (roundNumber === 2) {
+        const spotlightItems = items.filter((i) => i.traitType === 'crowd_pop').length * 15;
         baseRound =
           Math.round(breakdown.baseOutfitScore * 0.45) +
           buffScore +
           breakdown.traitBonusScore +
+          spotlightItems +
           upgradeStageBonus;
       } else {
-        const finaleItems = items.filter((i) => i.traitType === 'finale_ramp').length * 10;
+        const finaleItems = items.reduce(
+          (sum, i) =>
+            i.traitType === 'finale_ramp' ? sum + (i.rarity === 'rare' ? 18 : 14) : sum,
+          0
+        );
         baseRound =
           breakdown.baseOutfitScore +
           breakdown.themeMatchScore +

@@ -822,7 +822,7 @@ const TRAIT_TEXT: Record<
   Record<ItemTraitType, { label: string; desc: string }>
 > = {
   es: {
-    safe_step: { label: 'Paso Seguro', desc: 'Reduce en 5 pts las penalizaciones de Quiz.' },
+    safe_step: { label: 'Paso Seguro', desc: '+10 pts en Rondas 2–3 (con buff) y +3 Fichas en Vida Diaria.' },
     finale_ramp: { label: 'Impulso Final', desc: '+14 pts adicionales en la Gran Final.' },
     aura_amp: { label: 'Amplificador Aura', desc: '+0.15 Multiplicador de Aura en calle y pasarela.' },
     base_boost: { label: 'Corte Maestro', desc: '+15 pts de puntuación base de vestuario.' },
@@ -832,7 +832,7 @@ const TRAIT_TEXT: Record<
     coin_saver: { label: 'Ahorro VIP', desc: '+10 monedas extra al terminar la partida.' },
   },
   de: {
-    safe_step: { label: 'Sicherer Schritt', desc: 'Reduziert Quiz-Strafen um 5 Aura-Punkte.' },
+    safe_step: { label: 'Sicherer Schritt', desc: '+10 Pkt. in Runde 2–3 (mit Buff) & +3 Chips bei Alltag.' },
     finale_ramp: { label: 'Final-Schub', desc: '+14 Zusatzpunkte im großen Finale.' },
     aura_amp: { label: 'Aura-Verstärker', desc: '+0,15 Multiplikator bei Straßen-Quizzen.' },
     base_boost: { label: 'Meisterschnitt', desc: '+15 Basis-Outfitpunkte auf dem Laufsteg.' },
@@ -842,7 +842,7 @@ const TRAIT_TEXT: Record<
     coin_saver: { label: 'Münzsparer', desc: '+10 Bonusmünzen nach jedem Auftritt.' },
   },
   fr: {
-    safe_step: { label: 'Pas Sûr', desc: 'Réduit les pénalités de Quiz de 5 pts d’Aura.' },
+    safe_step: { label: 'Pas Sûr', desc: '+10 pts aux Tours 2–3 (avec buff) & +3 Jetons en Quotidien.' },
     finale_ramp: { label: 'Élan Final', desc: '+14 pts supplémentaires lors de la Grande Finale.' },
     aura_amp: { label: 'Ampli d’Aura', desc: '+0,15 Multiplicateur pendant les Quiz de rue.' },
     base_boost: { label: 'Coupe Maîtresse', desc: '+15 pts de score de tenue de base.' },
@@ -852,7 +852,7 @@ const TRAIT_TEXT: Record<
     coin_saver: { label: 'Économe VIP', desc: '+10 pièces bonus après le défilé.' },
   },
   pt: {
-    safe_step: { label: 'Passo Firme', desc: 'Reduz penalidades de Quiz em 5 pts de Aura.' },
+    safe_step: { label: 'Passo Firme', desc: '+10 pts nas Rodadas 2–3 (com buff) e +3 Fichas em Cotidiano.' },
     finale_ramp: { label: 'Brilho Final', desc: '+14 pts extras na Grande Final.' },
     aura_amp: { label: 'Amplificador', desc: '+0,15 Multiplicador nos Quizzes de rua.' },
     base_boost: { label: 'Corte Mestre', desc: '+15 pts na nota base do visual.' },
@@ -862,7 +862,7 @@ const TRAIT_TEXT: Record<
     coin_saver: { label: 'Reserva VIP', desc: '+10 moedas bônus ao fim da partida.' },
   },
   hi: {
-    safe_step: { label: 'सुरक्षित कदम', desc: 'क्विज़ दंड को 5 आभा अंक कम करता है।' },
+    safe_step: { label: 'सुरक्षित कदम', desc: 'राउंड 2–3 में +10 अंक (बफ़ सहित) और दैनिक क्विज़ में +3 चिप्स।' },
     finale_ramp: { label: 'फ़ाइनल चमक', desc: 'ग्रैंड फ़िनाले में +14 अतिरिक्त अंक।' },
     aura_amp: { label: 'आभा बूस्टर', desc: 'स्ट्रीट क्विज़ में +0.15 गुणक।' },
     base_boost: { label: 'मास्टर कट', desc: 'बेस पोशाक स्कोर में +15 अंक।' },
@@ -872,7 +872,7 @@ const TRAIT_TEXT: Record<
     coin_saver: { label: 'सिक्का बचत', desc: 'हर मैच के बाद +10 बोनस सिक्के।' },
   },
   zh: {
-    safe_step: { label: '稳健步伐', desc: '答错街头问答时减少 5 点气场惩罚。' },
+    safe_step: { label: '稳健步伐', desc: '第 2–3 轮额外 +10 分（拥有光环时），日常问答 +3 筹码。' },
     finale_ramp: { label: '决赛爆发', desc: '第 3 轮总决赛额外获得 +14 分。' },
     aura_amp: { label: '气场增幅', desc: '街头问答获得 +0.15 倍率加成。' },
     base_boost: { label: '大师剪裁', desc: '直接提升 +15 点基础穿搭分。' },
