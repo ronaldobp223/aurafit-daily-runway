@@ -709,6 +709,51 @@ const shadeRearSilhouette = (
   ctx.putImageData(imgData, x, sy);
 };
 
+const outlineSilhouette = (
+  ctx: CanvasRenderingContext2D,
+  x0: number,
+  y0: number,
+  w: number,
+  h: number
+) => {
+  const sx = Math.max(0, Math.floor(x0) - 1);
+  const sy = Math.max(0, Math.floor(y0) - 1);
+  const ex = Math.min(GW, Math.ceil(x0 + w) + 1);
+  const ey = Math.min(GH, Math.ceil(y0 + h) + 1);
+  const bw = ex - sx;
+  const bh = ey - sy;
+  if (bw <= 2 || bh <= 2) return;
+
+  const imgData = ctx.getImageData(sx, sy, bw, bh);
+  const d = imgData.data;
+  const alpha = new Uint8Array(bw * bh);
+  for (let i = 0; i < bw * bh; i += 1) {
+    alpha[i] = d[i * 4 + 3] ?? 0;
+  }
+  for (let y = 0; y < bh; y += 1) {
+    for (let x = 0; x < bw; x += 1) {
+      if ((alpha[y * bw + x] ?? 0) === 0) continue;
+      const touchesAir =
+        x === 0 ||
+        x === bw - 1 ||
+        y === 0 ||
+        y === bh - 1 ||
+        (alpha[(y - 1) * bw + x] ?? 0) === 0 ||
+        (alpha[(y + 1) * bw + x] ?? 0) === 0 ||
+        (alpha[y * bw + x - 1] ?? 0) === 0 ||
+        (alpha[y * bw + x + 1] ?? 0) === 0;
+      if (touchesAir) {
+        const di = (y * bw + x) * 4;
+        d[di] = 24;
+        d[di + 1] = 24;
+        d[di + 2] = 27;
+        d[di + 3] = 255;
+      }
+    }
+  }
+  ctx.putImageData(imgData, sx, sy);
+};
+
 export const placeCollectionOnAvatar = (
   image: HTMLImageElement,
   slot: ItemSlot,
@@ -725,29 +770,56 @@ export const placeCollectionOnAvatar = (
   ctx.imageSmoothingEnabled = false;
 
   if (slot === 'head') {
+    if (id === 'collection_music_cap') {
+      // Split-render at v=0.71 so the backwards cap sweatband sits cleanly at y=29..31 above eyebrows (y=34),
+      // while both studio headphone earcups extend down to y=49 and 100% cover the real ears (y=37..47)!
+      const splitSy = Math.round(trimmed.height * 0.71);
+      const lowSh = Math.max(1, trimmed.height - splitSy);
+      const halfSw = Math.floor(trimmed.width / 2);
+      if (view === 'quarter') {
+        ctx.drawImage(trimmed, 0, 0, trimmed.width, splitSy, 49, 5, 61, 27);
+        ctx.drawImage(trimmed, 0, splitSy, halfSw, lowSh, 48, 32, 31, 17);
+        ctx.drawImage(trimmed, halfSw, splitSy, trimmed.width - halfSw, lowSh, 93, 32, 17, 16);
+      } else {
+        ctx.drawImage(trimmed, 0, 0, trimmed.width, splitSy, 47, 5, 66, 27);
+        ctx.drawImage(trimmed, 0, splitSy, trimmed.width, lowSh, 47, 32, 66, 17);
+      }
+      if (view === 'rear') {
+        shadeRearSilhouette(ctx, 45, 4, 70, 47);
+      }
+      outlineSilhouette(ctx, 45, 4, 70, 47);
+      return canvas;
+    }
+
     let [x, y, width, height] =
-      view === 'rear' ? [49, 5, 62, 34] : view === 'quarter' ? [51, 5, 58, 35] : [50, 5, 60, 36];
+      view === 'rear' ? [49, 4, 62, 33] : view === 'quarter' ? [51, 4, 59, 32] : [49, 4, 62, 32];
     if (id === 'collection_ruby_tiara') {
-      [x, y, width, height] = view === 'quarter' ? [61, 11, 40, 19] : [58, 11, 44, 19];
+      [x, y, width, height] =
+        view === 'quarter' ? [61, 3, 41, 18] : view === 'rear' ? [58, 4, 44, 17] : [58, 3, 44, 18];
     } else if (id === 'collection_clockwork_hat') {
-      [x, y, width, height] = view === 'quarter' ? [51, 0, 58, 43] : [49, 0, 62, 44];
+      [x, y, width, height] =
+        view === 'quarter' ? [49, 0, 63, 33] : view === 'rear' ? [47, 0, 66, 34] : [47, 0, 66, 33];
     } else if (id === 'collection_navy_cap') {
-      [x, y, width, height] = view === 'quarter' ? [51, 5, 59, 34] : [50, 4, 60, 35];
-    } else if (id === 'collection_music_cap') {
-      [x, y, width, height] = view === 'quarter' ? [50, 6, 60, 38] : [49, 5, 62, 39];
+      [x, y, width, height] =
+        view === 'quarter' ? [51, 3, 59, 32] : view === 'rear' ? [49, 3, 62, 33] : [49, 3, 62, 32];
     } else if (id === 'collection_bunny_beanie') {
-      [x, y, width, height] = view === 'quarter' ? [49, 5, 62, 38] : [47, 5, 66, 38];
+      [x, y, width, height] =
+        view === 'quarter' ? [46, 5, 68, 36] : view === 'rear' ? [45, 5, 70, 37] : [45, 5, 70, 36];
     } else if (id === 'collection_cream_beanie') {
-      [x, y, width, height] = view === 'quarter' ? [53, 7, 54, 31] : [52, 6, 56, 32];
+      [x, y, width, height] =
+        view === 'quarter' ? [51, 5, 59, 37] : view === 'rear' ? [49, 5, 62, 38] : [49, 5, 62, 37];
     } else if (id === 'collection_ruby_beret') {
-      [x, y, width, height] = view === 'quarter' ? [52, 6, 56, 29] : [51, 5, 58, 30];
+      [x, y, width, height] =
+        view === 'quarter' ? [51, 4, 59, 32] : view === 'rear' ? [49, 4, 62, 33] : [49, 4, 62, 32];
     } else if (/bucket/.test(id)) {
-      [x, y, width, height] = view === 'quarter' ? [50, 6, 60, 35] : [48, 5, 64, 36];
+      [x, y, width, height] =
+        view === 'quarter' ? [48, 4, 64, 38] : view === 'rear' ? [46, 4, 68, 39] : [46, 4, 68, 38];
     }
     ctx.drawImage(trimmed, x, y, width, height);
-    if (view === 'rear' && id !== 'collection_ruby_tiara') {
+    if (view === 'rear') {
       shadeRearSilhouette(ctx, Math.max(0, x), Math.max(0, y), width, height);
     }
+    outlineSilhouette(ctx, x, y, width, height);
     return canvas;
   }
 
@@ -870,9 +942,21 @@ export const placeCollectionOnAvatar = (
       // Wear studio headphones draped coolly around the neck so frog/propeller/dino hats never clip!
       const nx = view === 'quarter' ? 60 : 58;
       ctx.drawImage(trimmed, nx, 53, 44, 22);
+      outlineSilhouette(ctx, nx, 53, 44, 22);
+    } else if (view === 'quarter') {
+      const splitSy = Math.round(trimmed.height * 0.62);
+      const lowSh = Math.max(1, trimmed.height - splitSy);
+      const halfSw = Math.floor(trimmed.width / 2);
+      ctx.drawImage(trimmed, 0, 0, trimmed.width, splitSy, 49, 7, 60, 26);
+      ctx.drawImage(trimmed, 0, splitSy, halfSw, lowSh, 48, 33, 31, 16);
+      ctx.drawImage(trimmed, halfSw, splitSy, trimmed.width - halfSw, lowSh, 93, 33, 17, 15);
+      outlineSilhouette(ctx, 46, 6, 66, 45);
     } else {
-      const [hx, hy, hw, hh] = view === 'quarter' ? [55, 13, 52, 38] : [52, 13, 56, 38];
-      ctx.drawImage(trimmed, hx, hy, hw, hh);
+      ctx.drawImage(trimmed, 47, 7, 66, 42);
+      if (view === 'rear') {
+        shadeRearSilhouette(ctx, 47, 7, 66, 42);
+      }
+      outlineSilhouette(ctx, 47, 7, 66, 42);
     }
     return canvas;
   }

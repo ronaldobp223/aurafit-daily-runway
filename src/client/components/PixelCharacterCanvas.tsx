@@ -71,6 +71,7 @@ const REAR_SUPPORTED_ACCESSORIES = new Set([
   'collection_butterfly_wings',
   'collection_black_backpack',
   'collection_black_sling',
+  'collection_cream_headphones',
 ]);
 
 const PLUSH_3D_SHOE_IDS = new Set([
@@ -762,7 +763,8 @@ const isEyewearAccessory = (item: FashionItem | undefined): boolean =>
       (item.id.includes('shades') ||
         item.id.includes('glasses') ||
         item.id.includes('visor') ||
-        item.id.includes('rounds'))
+        item.id.includes('rounds') ||
+        item.id === 'collection_cream_headphones')
   );
 
 const isBackMountedAccessory = (item: FashionItem | undefined): boolean =>
@@ -838,6 +840,10 @@ export const PixelCharacterCanvas = ({
       `/assets/character/anim/base_${gender}_pose_editorial.png`,
       '/assets/items/head/head_daily_bob.png',
       '/assets/items_qtr/head/head_daily_bob.png',
+      '/assets/items_back/head/head_daily_bob.png',
+      '/assets/items/head/head_daily_messy.png',
+      '/assets/items_qtr/head/head_daily_messy.png',
+      '/assets/items_back/head/head_daily_messy.png',
     ];
 
     for (const it of items) {
@@ -905,16 +911,40 @@ export const PixelCharacterCanvas = ({
       return sprite;
     };
 
-    const drawHairUnderCollectionHat = (dx: number, dy: number, quarter = false, flip = false) => {
-      if (gender !== 'female' || !head?.id.startsWith('collection_')) return;
-      const hair = img(
-        quarter
-          ? '/assets/items_qtr/head/head_daily_bob.png'
-          : '/assets/items/head/head_daily_bob.png'
-      );
-      if (hair) {
-        // Clip top crown of hair (y < 24) so hair never pokes above beanies/caps while sidelocks frame cheeks!
-        drawGridSlice(ctx, hair, hair.naturalWidth, hair.naturalHeight, 0, 24, GW, GH - 24, dx, dy, flip);
+    const drawHairUnderCollectionHat = (
+      dx: number,
+      dy: number,
+      view: 'front' | 'quarter' | 'rear' = 'front',
+      flip = false
+    ) => {
+      if (!head?.id.startsWith('collection_')) return;
+      const baseHairId = gender === 'female' ? 'head_daily_bob' : 'head_daily_messy';
+      const hairUrl =
+        view === 'rear'
+          ? `/assets/items_back/head/${baseHairId}.png`
+          : view === 'quarter'
+            ? `/assets/items_qtr/head/${baseHairId}.png`
+            : `/assets/items/head/${baseHairId}.png`;
+      const hair = img(hairUrl);
+      if (!hair) return;
+
+      // Tiara perches royally atop a full head of hair (trimming only stray top spikes y < 13 so the gold ruby peak gleams cleanly above!)
+      if (head.id === 'collection_ruby_tiara') {
+        drawGridSlice(ctx, hair, hair.naturalWidth, hair.naturalHeight, 0, 13, GW, GH - 13, dx, dy, flip);
+        return;
+      }
+
+      const hw = hair.naturalWidth;
+      const hh = hair.naturalHeight;
+      // Upper forehead/temple hair tucked strictly inside hat crowns (x=57..102) so tilted berets show hair without poking past top-hat cylinders
+      drawGridSlice(ctx, hair, hw, hh, 57, 27, 46, 6, dx, dy, flip);
+      // Lower sideburns, bob locks, and rear hair nape below the hat brim (y >= 33)
+      if (head.id === 'collection_music_cap' && view !== 'rear') {
+        drawGridSlice(ctx, hair, hw, hh, 56, 33, 48, GH - 33, dx, dy, flip);
+      } else if (view === 'quarter') {
+        drawGridSlice(ctx, hair, hw, hh, 47, 33, 59, GH - 33, dx, dy, flip);
+      } else {
+        drawGridSlice(ctx, hair, hw, hh, 47, 33, 66, GH - 33, dx, dy, flip);
       }
     };
 
@@ -928,7 +958,7 @@ export const PixelCharacterCanvas = ({
       const breathePhase = tick % 4;
       const chestDy = (breathePhase === 1 || breathePhase === 2 ? -1 : 0) + hopOffset;
       const headDy = chestDy;
-      const headTopClip = head ? 18 : 0;
+      const headTopClip = !head ? 0 : head.id === 'collection_ruby_tiara' ? 14 : head.id.startsWith('collection_') ? 24 : 18;
       const isWings =
         accessory?.id === 'acc_y2k_wings' || accessory?.id === 'collection_butterfly_wings';
       const isBackAccessory = isBackMountedAccessory(accessory);
@@ -1035,6 +1065,7 @@ export const PixelCharacterCanvas = ({
           }
         }
         if (backHead) {
+          drawHairUnderCollectionHat(qtrRearShift, headDy, 'rear', flipRear);
           drawHeadWithPixelPropeller(
             ctx,
             head,
@@ -1128,7 +1159,7 @@ export const PixelCharacterCanvas = ({
         }
 
         if (qtrHead) {
-          drawHairUnderCollectionHat(0, headDy, true, flip);
+          drawHairUnderCollectionHat(0, headDy, 'quarter', flip);
           drawHeadWithPixelPropeller(ctx, head, qtrHead, propQtr, propFrame8, 0, headDy, flip, true);
         }
         if (!isBackAccessory && qtrAcc) {
@@ -1236,7 +1267,7 @@ export const PixelCharacterCanvas = ({
       const poseIdx = Math.floor(f / 2); // 0: stride_a, 1: pass_a, 2: stride_b, 3: pass_b
       const footLiftDy = f === 3 || f === 7 ? -1 : 0;
       const torsoBounce = [0, 1, 0, -1, 0, 1, 0, -1][f] ?? 0;
-      const headTopClip = head ? 18 : 0;
+      const headTopClip = !head ? 0 : head.id === 'collection_ruby_tiara' ? 14 : head.id.startsWith('collection_') ? 24 : 18;
       const isWings =
         accessory?.id === 'acc_y2k_wings' || accessory?.id === 'collection_butterfly_wings';
       const isBackAccessory = isBackMountedAccessory(accessory);
@@ -1381,7 +1412,7 @@ export const PixelCharacterCanvas = ({
 
       // HEAD & SPINNING PIXEL PROPELLER
       if (qtrHead) {
-        drawHairUnderCollectionHat(0, torsoBounce, true);
+        drawHairUnderCollectionHat(0, torsoBounce, 'quarter');
         drawHeadWithPixelPropeller(ctx, head, qtrHead, propQtr, propFrame8, 0, torsoBounce, false, true);
       }
 
@@ -1412,7 +1443,7 @@ export const PixelCharacterCanvas = ({
       const f = ((frame8 % 8) + 8) % 8;
       const footLiftDy = f === 3 || f === 7 ? -1 : 0;
       const torsoBounce = [0, 1, 0, -1, 0, 1, 0, -1][f] ?? 0;
-      const headTopClip = head ? 18 : 0;
+      const headTopClip = !head ? 0 : head.id === 'collection_ruby_tiara' ? 14 : head.id.startsWith('collection_') ? 24 : 18;
       const hipSwayDx = [-1, -2, 0, 0, 1, 2, 0, 0][f] ?? 0;
       const shoulderCounterDx = [1, 1, 0, 0, -1, -1, 0, 0][f] ?? 0;
       const isWings =
@@ -1566,7 +1597,7 @@ export const PixelCharacterCanvas = ({
       const isWings =
         accessory?.id === 'acc_y2k_wings' || accessory?.id === 'collection_butterfly_wings';
       const wingFlutterPx = isWings ? ([0, 1, 1, 0, 0, 1, 1, 0][f] ?? 0) : 0;
-      const headTopClip = head ? 18 : 0;
+      const headTopClip = !head ? 0 : head.id === 'collection_ruby_tiara' ? 14 : head.id.startsWith('collection_') ? 24 : 18;
       const isBoba = accessory?.id === 'acc_meme_boba_banana';
       const propFront =
         head?.id === 'head_odd_propeller' ? img('/assets/vfx/propeller_spin_front.png') : null;
@@ -1642,6 +1673,7 @@ export const PixelCharacterCanvas = ({
       );
 
       if (backHead) {
+        drawHairUnderCollectionHat(qtrRearShift, torsoDy, 'rear', flipRear);
         drawHeadWithPixelPropeller(ctx, head, backHead, propFront, propFrame8, qtrRearShift, torsoDy, flipRear, false);
       }
 
