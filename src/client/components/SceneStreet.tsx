@@ -26,14 +26,10 @@ import {
 import {
   DIFFICULTY_META,
   QUIZ_TOPIC_META,
-  pickOpenVibeQuestion,
   pickQuestion,
-  pickTrueFalseQuestion,
 } from '../../shared/quizBank';
 import {
-  localizeOpenVibeQuestion,
   localizeQuizQuestion,
-  localizeTrueFalseQuestion,
 } from '../../shared/quizTranslationsVi';
 import type {
   AuraBuff,
@@ -43,19 +39,15 @@ import type {
   GarmentElement,
   ItemSlot,
   Language,
-  OpenVibeOption,
-  OpenVibeQuestion,
   OutfitSlotElements,
   OutfitUpgradeLevels,
   QuizDifficulty,
-  QuizFormatMode,
   QuizQuestion,
   QuizTallyBreakdown,
   QuizTallyStep,
   QuizTopic,
   StreetNpc,
   StreetQuizOutcome,
-  TrueFalseQuestion,
 } from '../../shared/types';
 import { useLanguage } from '../i18n/useLanguage';
 import { sfx } from '../utils/sfx';
@@ -138,17 +130,17 @@ const getLiveViewSpanU = (el: HTMLDivElement | null): number => {
   return Math.max(0.75, r.width / (r.height * (16 / 9)));
 };
 
-const TOPIC_ICONS: Array<{ id: QuizTopic; icon: string }> = [
-  { id: 'lifestyle', icon: '☕' },
-  { id: 'culture', icon: '🏛️' },
-  { id: 'language', icon: '💬' },
-  { id: 'science', icon: '🔬' },
-  { id: 'pop', icon: '🌟' },
-  { id: 'animals', icon: '🐾' },
-  { id: 'fashion', icon: '👗' },
-];
+const TOPIC_ICON_MAP: Record<QuizTopic, string> = {
+  lifestyle: '☕',
+  culture: '🏛️',
+  language: '💬',
+  science: '🔬',
+  pop: '🌟',
+  animals: '🐾',
+  fashion: '👗',
+};
 
-const DIFFS: QuizDifficulty[] = ['easy', 'medium', 'hard', 'super_hard'];
+const ENCOUNTER_DIFFS: Array<'medium' | 'hard'> = ['medium', 'hard'];
 
 const SLOT_SHORT_ICON: Record<FashionItem['slot'], string> = {
   head: '🧢',
@@ -228,22 +220,15 @@ export const SceneStreet = ({
   const initializedCamRef = useRef(false);
   const outcomesRef = useRef<StreetQuizOutcome[]>([]);
 
-  const [selectedTopic, setSelectedTopic] = useState<QuizTopic>(
-    () => encounterNpcs[0]?.specialtyTopics[0] ?? 'lifestyle'
-  );
-  const [quizMode, setQuizMode] = useState<QuizFormatMode>('fact');
-  const [selectedDiff, setSelectedDiff] = useState<QuizDifficulty>('hard');
+  const [selectedDiff, setSelectedDiff] = useState<'medium' | 'hard'>('medium');
+  const activeDiffRef = useRef<'medium' | 'hard'>('medium');
   const [showTopicInfo, setShowTopicInfo] = useState(false);
   const [showFunFact, setShowFunFact] = useState(false);
   const [inspectedCardId, setInspectedCardId] = useState<string | null>(null);
 
-  // Active question states across all 3 quiz modes + persistent 8,100+ vault anti-repeat memory
+  // Active 4-choice question state + persistent 8,100+ vault anti-repeat memory
   const [activeFactQ, setActiveFactQ] = useState<QuizQuestion | null>(null);
-  const [activeTfQ, setActiveTfQ] = useState<TrueFalseQuestion | null>(null);
-  const [activeOpenQ, setActiveOpenQ] = useState<OpenVibeQuestion | null>(null);
-  const [tfDealIndex, setTfDealIndex] = useState<1 | 2>(1);
   const [chosenOptIdx, setChosenOptIdx] = useState<number | null>(null);
-  const [chosenBool, setChosenBool] = useState<boolean | null>(null);
   const [timeLeft, setTimeLeft] = useState(30);
   const [usedIds, setUsedIds] = useState<string[]>(() => loadPersistedSeenIds());
 
@@ -300,45 +285,33 @@ export const SceneStreet = ({
 
   const currentNpc = getLocalizedNpc(encounterNpcs[npcIndex] ?? encounterNpcs[0], lang);
   const allowedTopics = currentNpc.specialtyTopics;
-  const effectiveTopic: QuizTopic = allowedTopics.includes(selectedTopic)
-    ? selectedTopic
-    : (allowedTopics[0] ?? 'lifestyle');
+  // Each NPC automatically asks a topic directly tied to their persona (rotating cleanly across stops)
+  const effectiveTopic: QuizTopic = (() => {
+    const askedSoFar = outcomes.slice(0, npcIndex).map((o) => o.topic);
+    const freshPool = allowedTopics.filter((t) => !askedSoFar.includes(t));
+    const pool = freshPool.length > 0 ? freshPool : allowedTopics;
+    return (
+      pool[(runSalt + npcIndex * 7) % Math.max(1, pool.length)] ??
+      allowedTopics[0] ??
+      'lifestyle'
+    );
+  })();
   const isWalking = phase === 'walking' || phase === 'entering_runway';
   const equippedItems = getEquippedItems(equipped);
-  const primedInfo = getPrimedJokerSlots(
-    equipped,
-    effectiveTopic,
-    quizMode === 'fact' ? selectedDiff : 'medium'
-  );
+  const primedInfo = getPrimedJokerSlots(equipped, effectiveTopic, selectedDiff);
   const inspectedItem = equippedItems.find((i) => i.id === inspectedCardId) ?? null;
 
-  // Live localized questions (reacts immediately even if EN/VI is toggled mid-question or mid-feedback!)
+  // Live localized question (reacts immediately even if language is switched mid-question or mid-feedback!)
   const locFactQ = activeFactQ ? localizeQuizQuestion(activeFactQ, lang) : null;
-  const locTfQ = activeTfQ ? localizeTrueFalseQuestion(activeTfQ, lang) : null;
-  const locOpenQ = activeOpenQ ? localizeOpenVibeQuestion(activeOpenQ, lang) : null;
-
-  const currentFeedbackFunFact = (() => {
-    if (!lastFeedback) return '';
-    if (lastFeedback.isOpenMode && locOpenQ) {
-      const idx = lastFeedback.openOptIdx ?? 0;
-      return (locOpenQ.options[idx] ?? locOpenQ.options[0]).note;
-    }
-    if (quizMode === 'true_false' && locTfQ) return locTfQ.funFact;
-    if (locFactQ) return locFactQ.funFact;
-    return '';
-  })();
+  const currentFeedbackFunFact = lastFeedback && locFactQ ? locFactQ.funFact : '';
 
   // Primed next-hit CSC & CSN preview numbers
-  const nextChainN = quizMode === 'open' ? comboStreak : comboStreak + 1;
-  const previewU1 = getBaseChipsForDifficulty(selectedDiff, quizMode);
-  const previewD = getCscDiffForMode(selectedDiff, quizMode);
-  const previewQ = getCsnRatioForMode(selectedDiff, quizMode);
-  const previewCsc =
-    quizMode === 'open' ? 8 : previewU1 + Math.max(0, nextChainN - 1) * previewD;
-  const previewCsn =
-    quizMode === 'open'
-      ? 1.0
-      : Math.round(Math.pow(previewQ, Math.max(0, nextChainN - 1)) * 100) / 100;
+  const nextChainN = comboStreak + 1;
+  const previewU1 = getBaseChipsForDifficulty(selectedDiff, 'fact');
+  const previewD = getCscDiffForMode(selectedDiff, 'fact');
+  const previewQ = getCsnRatioForMode(selectedDiff, 'fact');
+  const previewCsc = previewU1 + Math.max(0, nextChainN - 1) * previewD;
+  const previewCsn = Math.round(Math.pow(previewQ, Math.max(0, nextChainN - 1)) * 100) / 100;
 
   // Track stage viewport dimensions so 16:9 world tiles & 1:1 sidewalk positions align on every screen
   useEffect(() => {
@@ -463,16 +436,13 @@ export const SceneStreet = ({
   const runOutcomeCascade = (params: {
     questionId: string;
     isCorrect: boolean;
-    mode: QuizFormatMode;
-    openOption?: OpenVibeOption;
-    openOptIdx?: number;
   }) => {
     clearCascadeTimers();
     setShowFunFact(false);
 
     const prevAura = aura;
     const hadStreak = comboStreak >= 1;
-    const effectiveDiff: QuizDifficulty = params.mode === 'fact' ? selectedDiff : 'medium';
+    const effectiveDiff: QuizDifficulty = activeDiffRef.current;
 
     let qCharSum = 0;
     for (let ci = 0; ci < params.questionId.length; ci += 1) {
@@ -496,12 +466,10 @@ export const SceneStreet = ({
       params.isCorrect,
       {
         comboStreak,
-        timeRemainingSec: params.isCorrect && params.mode !== 'open' ? timeLeft : 0,
-        mode: params.mode,
+        timeRemainingSec: params.isCorrect ? timeLeft : 0,
+        mode: 'fact',
         slotLevels,
         slotElements,
-        openSmGain: params.openOption?.smGain,
-        openStyleTag: params.openOption?.styleTag,
         rollSeed: outcomeRollSeed,
         npcId: currentNpc.id,
       }
@@ -526,15 +494,9 @@ export const SceneStreet = ({
       auraDelta: res.auraDelta,
       coinsEarned: res.coinsEarned,
       grantedBuff: res.grantedBuff,
-      timeRemainingSec: params.isCorrect && params.mode !== 'open' ? timeLeft : 0,
-      mode: params.mode,
+      timeRemainingSec: params.isCorrect ? timeLeft : 0,
+      mode: 'fact',
       outcomeRollSeed,
-      ...(params.openOption
-        ? {
-            openSmGain: params.openOption.smGain,
-            openStyleTag: params.openOption.styleTag,
-          }
-        : {}),
     };
     setOutcomes((prev) => {
       const updated = [...prev, nextOutcome];
@@ -544,11 +506,10 @@ export const SceneStreet = ({
 
     setLastFeedback({
       correct: params.isCorrect,
-      isOpenMode: params.mode === 'open',
+      isOpenMode: false,
       auraDelta: res.auraDelta,
       coinsEarned: res.coinsEarned,
       buffColor: QUIZ_TOPIC_META[effectiveTopic].vfxColor,
-      ...(params.openOptIdx !== undefined ? { openOptIdx: params.openOptIdx } : {}),
     });
 
     if (!params.isCorrect || res.tally.absurdPenaltyTriggered) {
@@ -674,46 +635,15 @@ export const SceneStreet = ({
     runOutcomeCascade({
       questionId: activeFactQ.id,
       isCorrect,
-      mode: 'fact',
-    });
-  };
-
-  const submitTrueFalseAnswer = (picked: boolean | null) => {
-    if (!activeTfQ || phase !== 'answering' || chosenBool !== null) return;
-    setChosenBool(picked === null ? !activeTfQ.answer : picked);
-    const isCorrect = picked !== null && picked === activeTfQ.answer;
-    runOutcomeCascade({
-      questionId: activeTfQ.id,
-      isCorrect,
-      mode: 'true_false',
-    });
-  };
-
-  const submitOpenVibeAnswer = (idx: number) => {
-    if (!activeOpenQ || phase !== 'answering' || chosenOptIdx !== null) return;
-    setChosenOptIdx(idx);
-    const opt = activeOpenQ.options[idx] ?? activeOpenQ.options[0];
-    runOutcomeCascade({
-      questionId: activeOpenQ.id,
-      isCorrect: true,
-      mode: 'open',
-      openOption: opt,
-      openOptIdx: idx,
     });
   };
 
   useEffect(() => {
-    if (phase !== 'answering' || quizMode === 'open') return;
-    if (quizMode === 'fact' && chosenOptIdx !== null) return;
-    if (quizMode === 'true_false' && chosenBool !== null) return;
+    if (phase !== 'answering' || chosenOptIdx !== null) return;
 
     const id = setTimeout(() => {
       if (timeLeft <= 1) {
-        if (quizMode === 'true_false') {
-          submitTrueFalseAnswer(null);
-        } else {
-          submitFactAnswer(null);
-        }
+        submitFactAnswer(null);
       } else {
         setTimeLeft((t) => t - 1);
       }
@@ -721,18 +651,18 @@ export const SceneStreet = ({
     return () => clearTimeout(id);
   });
 
-  const dealQuestionForMode = (mode: QuizFormatMode, dealNum: 1 | 2 = 1) => {
+  const dealEncounterQuestion = (diff: 'medium' | 'hard') => {
     sfx.click();
     clearCascadeTimers();
+    activeDiffRef.current = diff;
+    setSelectedDiff(diff);
     setChosenOptIdx(null);
-    setChosenBool(null);
     setActiveTally(null);
     setActiveStep(null);
     setUpgradeBurstSlot(null);
     setLiveChips(null);
     setLiveMult(null);
     setFinalSlam(false);
-    setTfDealIndex(dealNum);
 
     dealCounterRef.current += 1;
     const freshEntropy = rollHighEntropySeed();
@@ -741,43 +671,20 @@ export const SceneStreet = ({
         runSalt ^
         Math.imul(dateSeedOffset + 1, 2654435761) ^
         Math.imul(npcIndex + 1, 2246822519) ^
-        Math.imul(dealNum + dealCounterRef.current * 7, 3266489917) ^
+        Math.imul(dealCounterRef.current * 7 + (diff === 'hard' ? 3 : 1), 3266489917) ^
         Math.imul(usedIds.length + 1, 668265263)
     );
     // Blend 1/3 localized regional flavor with 2/3 draws across the 8,100+ global Vault5000 + Curated bank so replays virtually never repeat!
     const drawRegion = seed % 3 === 0 ? region : undefined;
-    const recordUsed = (qid: string) => {
-      setUsedIds((prev) => {
-        const next = [...prev.slice(-(MAX_SEEN_HISTORY - 1)), qid];
-        persistSeenIds(next);
-        return next;
-      });
-    };
-
-    if (mode === 'open') {
-      const oq = pickOpenVibeQuestion(effectiveTopic, usedIds, seed, drawRegion);
-      recordUsed(oq.id);
-      setActiveOpenQ(oq);
-      setActiveTfQ(null);
-      setActiveFactQ(null);
-      setPhase('answering');
-    } else if (mode === 'true_false') {
-      const tfq = pickTrueFalseQuestion(effectiveTopic, usedIds, seed, drawRegion);
-      recordUsed(tfq.id);
-      setActiveTfQ(tfq);
-      setActiveOpenQ(null);
-      setActiveFactQ(null);
-      setTimeLeft(30);
-      setPhase('answering');
-    } else {
-      const fq = pickQuestion(effectiveTopic, selectedDiff, usedIds, seed, drawRegion);
-      recordUsed(fq.id);
-      setActiveFactQ(fq);
-      setActiveTfQ(null);
-      setActiveOpenQ(null);
-      setTimeLeft(DIFFICULTY_META[selectedDiff].timerSec);
-      setPhase('answering');
-    }
+    const fq = pickQuestion(effectiveTopic, diff, usedIds, seed, drawRegion);
+    setUsedIds((prev) => {
+      const next = [...prev.slice(-(MAX_SEEN_HISTORY - 1)), fq.id];
+      persistSeenIds(next);
+      return next;
+    });
+    setActiveFactQ(fq);
+    setTimeLeft(DIFFICULTY_META[diff].timerSec);
+    setPhase('answering');
   };
 
   const handleAdvanceStop = () => {
@@ -794,8 +701,6 @@ export const SceneStreet = ({
     setFinalSlam(false);
 
     if (npcIndex + 1 < encounterNpcs.length) {
-      const nextNpc = encounterNpcs[npcIndex + 1]!;
-      setSelectedTopic(nextNpc.specialtyTopics[0] ?? 'lifestyle');
       setNpcIndex((i) => i + 1);
       setLastFeedback(null);
       setPhase('walking');
@@ -817,12 +722,6 @@ export const SceneStreet = ({
   const isOverdriveGlowing =
     (activeTally?.overdrive && (finalSlam || shownMult >= 1.7)) ||
     (phase !== 'feedback' && comboStreak >= 2);
-  const canDealSecondTfCard =
-    phase === 'feedback' &&
-    quizMode === 'true_false' &&
-    tfDealIndex === 1 &&
-    Boolean(lastFeedback?.correct) &&
-    !activeTally?.absurdPenaltyTriggered;
   const totalUpgradesCount = Object.values(displayedSlotLevels).reduce(
     (acc, lv) => acc + Math.max(0, lv - 1),
     0
@@ -1312,9 +1211,10 @@ export const SceneStreet = ({
               const lv = displayedSlotLevels[item.slot] ?? 1;
               const activeElem =
                 lv >= 2
-                  ? (displayedSlotElements[item.slot] ?? resolveGarmentElement(item, selectedTopic))
+                  ? (displayedSlotElements[item.slot] ??
+                    resolveGarmentElement(item, effectiveTopic))
                   : undefined;
-              const previewElem = activeElem ?? resolveGarmentElement(item, selectedTopic);
+              const previewElem = activeElem ?? resolveGarmentElement(item, effectiveTopic);
               const elemMeta = activeElem ? getLocalizedElement(activeElem, lang) : null;
               const tierMeta = getUpgradeTierMeta(lv);
               const isFiring =
@@ -1409,7 +1309,11 @@ export const SceneStreet = ({
                     </div>
 
                     <OptionalImg
-                      src={`/assets/wardrobe/${item.id}.png`}
+                      src={
+                        item.id.startsWith('collection_')
+                          ? item.assetPath
+                          : `/assets/wardrobe/${item.id}.png`
+                      }
                       alt={locItem.name}
                       className="w-9 h-9 sm:w-10 sm:h-10 object-contain pixelated z-20 my-auto"
                       fallback={
@@ -1489,370 +1393,85 @@ export const SceneStreet = ({
         ) : null}
       </div>
 
-      {/* ================= CHOOSE PANEL: TOPIC + 3 QUIZ MODES ================= */}
+      {/* ================= CHOOSE PANEL: AUTO NPC TOPIC + NORMAL vs HARD ONLY ================= */}
       {phase === 'choose' ? (
         <div className="pixel-panel bg-white p-3.5 space-y-3">
-          {/* 1. Pick NPC's Specialty Topic Buff (Strictly Restricted to Each NPC's True Domain!) */}
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="font-pixel text-[11px] font-black text-[#18181b]">
-                  {ui.streetSpecialtyHeader(currentNpc.name)}
-                  {primedInfo.synergyCount > 0 ? (
-                    <span className="text-cyan-700">
-                      {isVi
-                        ? `(⚡${primedInfo.synergyCount} ĐỒ HỢP GU)`
-                        : `(⚡${primedInfo.synergyCount})`}
-                    </span>
-                  ) : null}
-                </span>
-                <span className="font-pixel text-[9px] px-2 py-0.5 rounded-xs border border-[#18181b] bg-emerald-100 text-emerald-950 font-black">
-                  {ui.streetRegionBadge(`${regionMeta.flag} ${regionMeta.names[lang]}`)}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  sfx.click();
-                  setShowTopicInfo((v) => !v);
-                }}
-                className="font-pixel text-[10px] px-2 py-0.5 rounded-xs border border-[#18181b] bg-[#fffbeb] font-black cursor-pointer"
-              >
-                <span style={{ color: locTopicMeta.vfxColor }}>● {locTopicMeta.buffLabel}</span> ⓘ
-              </button>
-            </div>
-
-            {showTopicInfo ? (
-              <p className="rounded-xs bg-amber-50 border border-[#18181b] px-2.5 py-1 text-[11px] font-semibold text-slate-700">
-                {currentNpc.greeting} — {locTopicMeta.summary}
-              </p>
-            ) : null}
-
-            <div
-              className={`grid gap-2 ${
-                allowedTopics.length <= 2 ? 'grid-cols-2' : 'grid-cols-3'
-              }`}
-            >
-              {TOPIC_ICONS.filter((t) => allowedTopics.includes(t.id)).map((t) => {
-                const active = effectiveTopic === t.id;
-                const meta = getLocalizedTopicMeta(t.id, lang);
-                const syn = getPrimedJokerSlots(
-                  equipped,
-                  t.id,
-                  quizMode === 'fact' ? selectedDiff : 'medium'
-                ).synergyCount;
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => {
-                      sfx.click();
-                      setSelectedTopic(t.id);
-                    }}
-                    className={`relative rounded-sm border-2 border-[#18181b] py-2 px-2.5 text-center cursor-pointer transition ${
-                      active
-                        ? 'bg-indigo-600 text-white shadow-[2px_2px_0_#18181b]'
-                        : 'bg-[#fffbeb] hover:bg-amber-100 text-[#18181b]'
-                    }`}
-                  >
-                    {syn > 0 ? (
-                      <span
-                        className={`font-pixel absolute -top-1.5 -right-1 px-1 rounded-xs border border-[#18181b] text-[8px] font-black ${
-                          active ? 'bg-amber-300 text-[#18181b]' : 'bg-cyan-200 text-[#18181b]'
-                        }`}
-                      >
-                        ⚡{syn}
-                      </span>
-                    ) : null}
-                    <div className="flex items-center justify-center gap-1.5">
-                      <span className="text-base leading-none">{t.icon}</span>
-                      <span className="font-pixel text-[11px] font-black truncate">
-                        {ELEMENT_META[TOPIC_ELEMENT_MAP[t.id]].icon} {meta.label}
-                      </span>
-                    </div>
-                    <div
-                      className="mx-auto mt-1.5 w-10 h-1 rounded-full"
-                      style={{ backgroundColor: meta.vfxColor }}
-                    />
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* 2. Choose Quiz Format */}
-          <div className="space-y-1.5">
-            <span className="font-pixel text-[11px] font-black text-[#18181b]">
-              {ui.streetPickModeHeader}
-            </span>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              {/* Option A: OPEN VIBE QUIZ */}
-              <button
-                type="button"
-                onClick={() => {
-                  sfx.click();
-                  setQuizMode('open');
-                }}
-                className={`rounded-sm border-2 border-[#18181b] p-2.5 text-left cursor-pointer transition ${
-                  quizMode === 'open'
-                    ? 'bg-emerald-600 text-white shadow-[3px_3px_0_#18181b]'
-                    : 'bg-[#ecfdf5] hover:bg-emerald-100 text-[#18181b]'
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="font-pixel text-xs font-black">
-                    {ui.streetOpenModeTitle}
-                  </span>
-                  <span className="font-pixel text-[9px] px-1.5 py-0.5 rounded-xs bg-white/90 text-emerald-900 font-black">
-                    {isVi ? 'AN TOÀN' : 'SAFE'}
-                  </span>
-                </div>
-                <span className="font-pixel text-[10px] font-bold block mt-1 opacity-95">
-                  {ui.streetOpenModeDesc}
-                </span>
-              </button>
-
-              {/* Option B: RAPID TRUE / FALSE */}
-              <button
-                type="button"
-                onClick={() => {
-                  sfx.click();
-                  setQuizMode('true_false');
-                }}
-                className={`rounded-sm border-2 border-[#18181b] p-2.5 text-left cursor-pointer transition ${
-                  quizMode === 'true_false'
-                    ? 'bg-[#fe5f55] text-white shadow-[3px_3px_0_#18181b]'
-                    : 'bg-rose-50 hover:bg-rose-100 text-[#18181b]'
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="font-pixel text-xs font-black">
-                    {ui.streetTfModeTitle}
-                  </span>
-                  <span className="font-pixel text-[9px] px-1.5 py-0.5 rounded-xs bg-amber-300 text-[#18181b] font-black">
-                    40% ×{csnLabel}
-                  </span>
-                </div>
-                <span className="font-pixel text-[10px] font-bold block mt-1 opacity-95">
-                  {ui.streetTfModeDesc}
-                </span>
-              </button>
-
-              {/* Option C: 4-CHOICE FACT QUIZ */}
-              <button
-                type="button"
-                onClick={() => {
-                  sfx.click();
-                  setQuizMode('fact');
-                }}
-                className={`rounded-sm border-2 border-[#18181b] p-2.5 text-left cursor-pointer transition ${
-                  quizMode === 'fact'
-                    ? 'bg-purple-700 text-white shadow-[3px_3px_0_#18181b]'
-                    : 'bg-purple-50 hover:bg-purple-100 text-[#18181b]'
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="font-pixel text-xs font-black">
-                    {ui.streetFactModeTitle}
-                  </span>
-                  <span className="font-pixel text-[9px] px-1.5 py-0.5 rounded-xs bg-amber-300 text-[#18181b] font-black">
-                    {isVi ? 'KHÓ + 3% MŨ!' : '30S • 3% EXP!'}
-                  </span>
-                </div>
-                <span className="font-pixel text-[10px] font-bold block mt-1 opacity-95">
-                  {ui.streetFactModeDesc}
-                </span>
-              </button>
-            </div>
-
-            {quizMode === 'fact' ? (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-1">
-                {DIFFS.map((d) => {
-                  const diffLabel = getLocalizedDifficulty(d, lang).toUpperCase();
-                  const u1 = getBaseChipsForDifficulty(d, 'fact');
-                  const q = getCsnRatioForMode(d, 'fact');
-                  const chance = getCsnBuffChancePercent(d, 'fact');
-                  const active = selectedDiff === d;
-                  const isSuper = d === 'super_hard';
-                  return (
-                    <button
-                      key={d}
-                      type="button"
-                      onClick={() => {
-                        sfx.click();
-                        setSelectedDiff(d);
-                      }}
-                      className={`rounded-xs border-2 border-[#18181b] py-1.5 px-2 text-center cursor-pointer font-pixel text-[9px] sm:text-[10px] font-black ${
-                        active
-                          ? isSuper
-                            ? 'bg-fuchsia-600 text-amber-200 ring-2 ring-amber-300'
-                            : 'bg-amber-300 text-[#18181b]'
-                          : isSuper
-                            ? 'bg-fuchsia-50 text-fuchsia-950 hover:bg-fuchsia-100'
-                            : 'bg-white text-slate-700 hover:bg-amber-50'
-                      }`}
-                    >
-                      <span className="block">
-                        {isSuper ? `🌌 ${diffLabel}` : diffLabel} ({u1} {cscLabel})
-                      </span>
-                      <span className="block text-[8px] opacity-90">
-                        {isSuper
-                          ? isVi
-                            ? `×${q}ⁿ + 3% CẤP SỐ MŨ!`
-                            : `×${q}ⁿ + 3% EXP!`
-                          : chance < 100
-                            ? isVi
-                              ? `${chance}% tỉ lệ ×${q}ⁿ`
-                              : `${chance}% ×${q}ⁿ`
-                            : `100% ×${q}ⁿ CSN`}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            ) : null}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => dealQuestionForMode(quizMode, 1)}
-            className="pixel-btn font-pixel w-full py-2.5 font-black text-xs sm:text-sm bg-emerald-400 hover:bg-emerald-300 text-[#18181b] cursor-pointer"
-          >
-            {quizMode === 'open'
-              ? ui.streetDealOpenBtn
-              : quizMode === 'true_false'
-                ? ui.streetDealTfBtn(30, comboStreak + 1)
-                : ui.streetDealFactBtn(DIFFICULTY_META[selectedDiff].timerSec, comboStreak + 1)}
-          </button>
-        </div>
-      ) : null}
-
-      {/* ================= ANSWERING PHASE A: OPEN VIBE QUIZ ================= */}
-      {phase === 'answering' && quizMode === 'open' && locOpenQ ? (
-        <div className="pixel-panel bg-[#ecfdf5] p-4 space-y-3">
-          <div className="flex items-center justify-between text-xs font-bold gap-2">
-            <span className="font-pixel px-2 py-0.5 rounded-xs border-2 border-[#18181b] bg-emerald-300 text-[#18181b] text-[10px] font-black">
-              {isVi
-                ? '💬 QUIZ MỞ • MỌI LỰA CHỌN ĐỀU CỘNG SM'
-                : '💬 OPEN VIBE • EVERY CHOICE BOOSTS AURA'}
-            </span>
-            <span className="font-pixel px-2 py-0.5 rounded-xs border border-[#18181b] bg-white text-emerald-900 text-[10px] font-black">
-              {isVi ? `🛡️ GIỮ CHUỖI BẬC ${comboStreak}` : `🛡️ KEEPS TIER ${comboStreak}`}
-            </span>
-          </div>
-
-          <p className="text-sm sm:text-base font-extrabold text-[#18181b] leading-snug">
-            {locOpenQ.prompt}
-          </p>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            {locOpenQ.options.map((opt, idx) => {
-              const isPicked = chosenOptIdx === idx;
-              const locked = chosenOptIdx !== null;
-              const matchesFit = equippedItems.some(
-                (i) => i.primaryStyle === opt.styleTag || i.secondaryStyle === opt.styleTag
-              );
-              return (
-                <button
-                  key={`${locOpenQ.id}_${idx}`}
-                  type="button"
-                  disabled={locked}
-                  onClick={() => submitOpenVibeAnswer(idx)}
-                  className={`pixel-btn text-left p-2.5 text-xs sm:text-sm font-bold cursor-pointer transition ${
-                    isPicked
-                      ? 'bg-emerald-300 text-[#18181b] scale-[1.02]'
-                      : locked
-                        ? 'bg-white/60 opacity-60'
-                        : 'bg-white hover:bg-emerald-100 text-[#18181b]'
-                  }`}
-                >
-                  <span className="font-pixel inline-block w-5 font-black text-emerald-800">
-                    {String.fromCharCode(65 + idx)}.
-                  </span>
-                  {opt.text}
-                  {matchesFit ? (
-                    <span className="font-pixel ml-1.5 px-1 py-0.5 rounded-xs bg-cyan-200 border border-[#18181b] text-[8px] font-black">
-                      {isVi ? '⚡HỢP ĐỒ' : '⚡FIT MATCH'}
-                    </span>
-                  ) : null}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      ) : null}
-
-      {/* ================= ANSWERING PHASE B: RAPID TRUE / FALSE CARD ================= */}
-      {phase === 'answering' && quizMode === 'true_false' && locTfQ ? (
-        <div className="pixel-panel bg-white p-4 space-y-3">
-          <div className="flex items-center justify-between text-xs font-bold gap-2">
-            <div className="flex items-center gap-1.5">
-              <span className="font-pixel px-2 py-0.5 rounded-xs border-2 border-[#18181b] bg-[#fe5f55] text-white text-[10px] font-black">
-                {isVi
-                  ? `⚡ THẺ ĐÚNG/SAI ${tfDealIndex}/2 • BẬC ${comboStreak + 1}`
-                  : `⚡ TRUE/FALSE CARD ${tfDealIndex}/2 • TIER ${comboStreak + 1}`}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="font-pixel px-2.5 py-1 rounded-xs border-2 border-[#18181b] bg-indigo-600 text-white text-[11px] font-black shadow-[2px_2px_0_#18181b]">
+                {TOPIC_ICON_MAP[effectiveTopic]} {ELEMENT_META[TOPIC_ELEMENT_MAP[effectiveTopic]].icon}{' '}
+                {currentNpc.name}: {locTopicMeta.label}
               </span>
-              <span className="font-pixel hidden sm:inline-block px-2 py-0.5 rounded-xs border border-[#18181b] bg-amber-100 text-[#18181b] text-[9px] font-black">
-                {cscLabel} {previewCsc} × {csnLabel} {previewCsn.toFixed(2)}
-              </span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              {timeLeft >= 2 ? (
-                <span className="font-pixel hidden sm:inline-block px-2 py-0.5 rounded-xs border border-[#18181b] bg-[#009dff] text-white text-[9px] font-black">
-                  ⚡+{Math.min(5, Math.max(1, Math.floor((timeLeft / 30) * 5.5)))}{' '}
-                  {ui.streetSpeedBadge}
+              {primedInfo.synergyCount > 0 ? (
+                <span className="font-pixel px-2 py-0.5 rounded-xs border border-[#18181b] bg-cyan-200 text-[#18181b] text-[10px] font-black">
+                  {isVi
+                    ? `⚡${primedInfo.synergyCount} ĐỒ HỢP GU`
+                    : `⚡${primedInfo.synergyCount} FIT MATCH`}
                 </span>
               ) : null}
-              <span
-                className={`font-pixel px-2.5 py-0.5 rounded-xs border-2 border-[#18181b] font-black text-xs ${
-                  timeLeft <= 3
-                    ? 'bg-rose-500 text-white animate-pulse'
-                    : 'bg-amber-200 text-[#18181b]'
-                }`}
-              >
-                ⏱ {timeLeft}S
+              <span className="font-pixel text-[9px] px-2 py-0.5 rounded-xs border border-[#18181b] bg-emerald-100 text-emerald-950 font-black">
+                {ui.streetRegionBadge(`${regionMeta.flag} ${regionMeta.names[lang]}`)}
               </span>
             </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                sfx.click();
+                setShowTopicInfo((v) => !v);
+              }}
+              className="font-pixel text-[10px] px-2 py-0.5 rounded-xs border border-[#18181b] bg-[#fffbeb] font-black cursor-pointer"
+            >
+              <span style={{ color: locTopicMeta.vfxColor }}>● {locTopicMeta.buffLabel}</span> ⓘ
+            </button>
           </div>
 
-          <div className="rounded-sm border-2 border-[#18181b] bg-[#fffbeb] p-3.5 shadow-[2px_2px_0_#18181b]">
-            <p className="text-sm sm:text-base font-extrabold text-[#18181b] leading-snug">
-              “{locTfQ.statement}”
-            </p>
-          </div>
+          <p className="rounded-xs bg-[#fffbeb] border-2 border-[#18181b] px-3 py-2 text-xs sm:text-sm font-bold text-[#18181b] shadow-[2px_2px_0_#18181b]">
+            💬 “{currentNpc.greeting}”
+            {showTopicInfo ? (
+              <span className="block mt-1 text-[11px] font-semibold text-slate-600">
+                {locTopicMeta.summary}
+              </span>
+            ) : null}
+          </p>
 
-          <div className="grid grid-cols-2 gap-3">
-            {[
-              {
-                val: true,
-                label: ui.streetTrueBtn,
-                idleBg: 'bg-emerald-300 hover:bg-emerald-200',
-              },
-              {
-                val: false,
-                label: ui.streetFalseBtn,
-                idleBg: 'bg-rose-300 hover:bg-rose-200',
-              },
-            ].map((btn) => {
-              const locked = chosenBool !== null;
-              const isAnswer = locTfQ.answer === btn.val;
-              const isPicked = chosenBool === btn.val;
-              const cls = !locked
-                ? `${btn.idleBg} text-[#18181b]`
-                : isAnswer
-                  ? 'bg-emerald-400 text-[#18181b] scale-[1.03] ring-2 ring-[#18181b]'
-                  : isPicked
-                    ? 'bg-rose-500 text-white'
-                    : 'bg-slate-100 opacity-55';
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {ENCOUNTER_DIFFS.map((d) => {
+              const isHard = d === 'hard';
+              const diffLabel = getLocalizedDifficulty(d, lang).toUpperCase();
+              const u1 = getBaseChipsForDifficulty(d, 'fact');
+              const q = getCsnRatioForMode(d, 'fact');
+              const chance = getCsnBuffChancePercent(d, 'fact');
+              const timerSec = DIFFICULTY_META[d].timerSec;
               return (
                 <button
-                  key={String(btn.val)}
+                  key={d}
                   type="button"
-                  disabled={locked}
-                  onClick={() => submitTrueFalseAnswer(btn.val)}
-                  className={`pixel-btn font-pixel py-3 px-4 text-center text-xs sm:text-sm font-black cursor-pointer transition ${cls}`}
+                  onMouseEnter={() => setSelectedDiff(d)}
+                  onFocus={() => setSelectedDiff(d)}
+                  onClick={() => dealEncounterQuestion(d)}
+                  className={`pixel-btn p-3 text-left cursor-pointer transition ${
+                    isHard
+                      ? 'bg-amber-300 hover:bg-amber-200 text-[#18181b]'
+                      : 'bg-emerald-300 hover:bg-emerald-200 text-[#18181b]'
+                  }`}
                 >
-                  {btn.label}
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-pixel text-xs sm:text-sm font-black">
+                      {isHard ? `🔥 ${diffLabel}` : `🙂 ${diffLabel}`}
+                    </span>
+                    <span className="font-pixel text-[10px] px-2 py-0.5 rounded-xs border border-[#18181b] bg-white font-black">
+                      ⏱ {timerSec}S
+                    </span>
+                  </div>
+                  <span className="font-pixel text-[10px] font-black block mt-1.5 text-[#18181b]/90">
+                    +{u1} {cscLabel} •{' '}
+                    {chance < 100
+                      ? isVi
+                        ? `${chance}% tỉ lệ ×${q}ⁿ ${csnLabel}`
+                        : `${chance}% ×${q}ⁿ ${csnLabel}`
+                      : `100% ×${q}ⁿ ${csnLabel}`}
+                  </span>
                 </button>
               );
             })}
@@ -1860,8 +1479,8 @@ export const SceneStreet = ({
         </div>
       ) : null}
 
-      {/* ================= ANSWERING PHASE C: 4-CHOICE FACT QUIZ ================= */}
-      {phase === 'answering' && quizMode === 'fact' && locFactQ ? (
+      {/* ================= ANSWERING PHASE: 4-CHOICE NPC SPECIALTY QUIZ ================= */}
+      {phase === 'answering' && locFactQ ? (
         <div className="pixel-panel bg-white p-4 space-y-3">
           <div className="flex items-center justify-between text-xs font-bold gap-2">
             <span className="font-pixel px-2 py-0.5 rounded-xs border-2 border-[#18181b] bg-purple-200 text-[#18181b] text-[10px] font-black">
@@ -2046,36 +1665,15 @@ export const SceneStreet = ({
             </p>
           ) : null}
 
-          {canDealSecondTfCard ? (
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-              <button
-                type="button"
-                onClick={() => dealQuestionForMode('true_false', 2)}
-                className="sm:col-span-8 pixel-btn font-pixel py-2.5 px-3 font-black text-xs bg-[#fe5f55] hover:bg-rose-400 text-white cursor-pointer"
-              >
-                {isVi
-                  ? `🔥 RÚT TIẾP THẺ 2/2 (ĐẨY BẬC ${comboStreak + 1}: +${6 + comboStreak * 2} CSC × ${Math.pow(1.14, comboStreak).toFixed(2)} CSN) →`
-                  : `🔥 DEAL CARD 2/2 (PUSH TIER ${comboStreak + 1}: +${6 + comboStreak * 2} CHIPS × ${Math.pow(1.14, comboStreak).toFixed(2)} MULT) →`}
-              </button>
-              <button
-                type="button"
-                onClick={handleAdvanceStop}
-                className="sm:col-span-4 pixel-btn font-pixel py-2.5 px-3 font-black text-xs bg-[#18181b] hover:bg-slate-800 text-amber-300 cursor-pointer"
-              >
-                {isVi ? '🛡️ GIỮ CHUỖI →' : '🛡️ BANK STREAK →'}
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={handleAdvanceStop}
-              className="pixel-btn font-pixel w-full py-2.5 font-black text-xs sm:text-sm bg-[#18181b] hover:bg-slate-800 text-amber-300 cursor-pointer"
-            >
-              {npcIndex + 1 < encounterNpcs.length
-                ? ui.streetNextStopBtn(npcIndex + 2, encounterNpcs.length)
-                : ui.streetEnterRunwayBtn}
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={handleAdvanceStop}
+            className="pixel-btn font-pixel w-full py-2.5 font-black text-xs sm:text-sm bg-[#18181b] hover:bg-slate-800 text-amber-300 cursor-pointer"
+          >
+            {npcIndex + 1 < encounterNpcs.length
+              ? ui.streetNextStopBtn(npcIndex + 2, encounterNpcs.length)
+              : ui.streetEnterRunwayBtn}
+          </button>
         </div>
       ) : null}
     </div>

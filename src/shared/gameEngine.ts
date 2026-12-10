@@ -585,6 +585,7 @@ export const resolveGarmentElement = (
     item.id.includes('panda') ||
     item.id.includes('dino') ||
     item.id.includes('cloud_slippers') ||
+    item.id.includes('shiba') ||
     item.id.includes('carnival_plume')
   ) {
     return 'creature';

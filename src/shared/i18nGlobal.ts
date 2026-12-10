@@ -1043,6 +1043,7 @@ export const FASHION_ITEMS_ZH: Record<
   bot_in_dhoti_harem: { name: '绯红织金边垂褶多蒂灯笼裤', traitLabel: '宫廷丝绸垂坠', traitDescription: '第 3 轮总决赛额外 +14 分。' },
   shoes_in_mojave_juttis: { name: '斋浦尔金线刺绣翘尖古履', traitLabel: '皇城金丝鞋尖', traitDescription: '立即提升 +11 点基础穿搭分。' },
   acc_in_masala_chai: { name: '手绘彩花玛萨拉香料奶茶铜壶', traitLabel: '豆蔻暖香茶雾', traitDescription: '生活日常与文化问答气场获取 +12%。' },
+  collection_shiba_charms: { name: '柴犬毛绒棉拖鞋', traitLabel: '招财萌柴', traitDescription: '每次答对问答额外 +4 金币，每场走秀结束省下 +10 金币。' },
 };
 
 export const localizeExtraItem = (item: FashionItem, lang: ExtraLang): FashionItem => {

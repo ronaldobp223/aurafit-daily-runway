@@ -77,6 +77,20 @@ void describe('AuraFit Core Engine & 10-Judge Council', () => {
     const collection = FASHION_CATALOG.filter((item) => item.id.startsWith('collection_'));
     assert.equal(collection.length, 65);
     assert.equal(new Set(collection.map((item) => item.id)).size, 65);
+    const shibaSlippers = collection.find((item) => item.id === 'collection_shiba_charms');
+    assert.equal(shibaSlippers?.slot, 'shoes', 'Shiba plush slippers must belong to shoes slot');
+
+    // Every single top across all 35 tops (classic + world + collection) must have a genuine rear-view PNG sprite!
+    const allTops = FASHION_CATALOG.filter((item) => item.slot === 'top');
+    assert.equal(allTops.length, 35);
+    for (const topItem of allTops) {
+      const rearBytes = readFileSync(
+        new URL(`../../../public/assets/items_back/top/${topItem.id}.png`, import.meta.url)
+      );
+      assert.equal(rearBytes[1], 0x50, `${topItem.id} rear sprite must be a valid PNG`);
+      assert.equal(rearBytes[2], 0x4e, `${topItem.id} rear sprite must be a valid PNG`);
+      assert.equal(rearBytes[3], 0x47, `${topItem.id} rear sprite must be a valid PNG`);
+    }
     for (const item of collection) {
       const bytes = readFileSync(new URL(`../../../public${item.assetPath}`, import.meta.url));
       assert.equal(bytes.toString('ascii', 0, 4), 'RIFF', `${item.id} must have an image`);

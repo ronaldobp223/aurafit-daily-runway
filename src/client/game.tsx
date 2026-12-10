@@ -1,4 +1,7 @@
 import './index.css';
+import { installPagesAssetBaseShim } from './utils/pagesRuntime';
+
+installPagesAssetBaseShim();
 
 import { StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';

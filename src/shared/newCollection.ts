@@ -384,8 +384,8 @@ export const NEW_COLLECTION: FashionItem[] = [
   },
   {
     "id": "collection_shiba_charms",
-    "name": "Shiba Plush Charms",
-    "slot": "accessory",
+    "name": "Shiba Plush Slippers",
+    "slot": "shoes",
     "primaryStyle": "cozy",
     "secondaryStyle": null,
     "baseScore": 17,
@@ -1341,7 +1341,7 @@ export const NEW_COLLECTION_VI: Record<string, { name: string; traitLabel: strin
     "traitDescription": "+10 điểm ổn định ở Vòng 2 & Chung Kết (khi có Hào quang) và +3 CSC ở Quiz Đời sống."
   },
   "collection_shiba_charms": {
-    "name": "Móc trang trí cún Shiba",
+    "name": "Dép bông cún Shiba",
     "traitLabel": "Cún Shiba Chiêu Tài",
     "traitDescription": "+4 Xu thưởng mỗi câu Quiz đúng và +10 Xu tiết kiệm cuối mỗi buổi diễn."
   },

@@ -21,6 +21,8 @@ import type {
   StreetQuizOutcome,
 } from '../../shared/types';
 
+import { isStaticPagesMode, staticPagesApi } from '../utils/pagesRuntime';
+
 export const useAuraFit = () => {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -33,6 +35,9 @@ export const useAuraFit = () => {
   const [pulse, setPulse] = useState<CommunityPulse | null>(null);
 
   const fetchInitData = useCallback(async () => {
+    if (isStaticPagesMode()) {
+      return staticPagesApi.init();
+    }
     const res = await fetch('/api/init');
     const data = (await res.json()) as InitResponse | { status: 'error'; message: string };
     if (!res.ok || data.status === 'error') {
@@ -86,6 +91,11 @@ export const useAuraFit = () => {
     setBusy(true);
     setError(null);
     try {
+      if (isStaticPagesMode()) {
+        const data = staticPagesApi.buyItem(itemId);
+        setProfile(data.profile);
+        return true;
+      }
       const res = await fetch('/api/shop/buy', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -108,6 +118,11 @@ export const useAuraFit = () => {
   const saveOutfit = useCallback(
     async (equipped: EquippedOutfit, gender?: CharacterGender): Promise<void> => {
       try {
+        if (isStaticPagesMode()) {
+          const data = staticPagesApi.saveOutfit(equipped, gender);
+          setProfile(data.profile);
+          return;
+        }
         const res = await fetch('/api/outfit/save', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -136,6 +151,20 @@ export const useAuraFit = () => {
       setBusy(true);
       setError(null);
       try {
+        if (isStaticPagesMode()) {
+          const data = staticPagesApi.completeRun({
+            equipped,
+            gender,
+            quizOutcomes,
+            intervention,
+            practiceIndex,
+            runSeed,
+          });
+          setProfile(data.profile);
+          setLeaderboard(data.leaderboard);
+          setPulse(data.pulse);
+          return data.result;
+        }
         const res = await fetch('/api/run/complete', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -176,6 +205,11 @@ export const useAuraFit = () => {
       setBusy(true);
       setError(null);
       try {
+        if (isStaticPagesMode()) {
+          const data = staticPagesApi.claimChest(chestIndex);
+          setProfile(data.profile);
+          return { chosen: data.chosen, allChests: data.allChests };
+        }
         const res = await fetch('/api/run/claim-chest', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -200,6 +234,10 @@ export const useAuraFit = () => {
   const shareRun = useCallback(async (shareText: string, note?: string): Promise<string> => {
     setBusy(true);
     try {
+      if (isStaticPagesMode()) {
+        const data = await staticPagesApi.shareRun(shareText);
+        return data.message;
+      }
       const res = await fetch('/api/share', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

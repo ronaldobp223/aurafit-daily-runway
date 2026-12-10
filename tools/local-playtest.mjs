@@ -122,11 +122,31 @@ const createFreshState = () => {
   };
 };
 
+const sanitizePlaytestOutfit = (raw) => {
+  const base = { ...DEFAULT_FEMALE_OUTFIT };
+  if (!raw || typeof raw !== 'object') return base;
+  const migrated = { ...raw };
+  if (migrated.accessory === 'collection_shiba_charms') {
+    if (!migrated.shoes || migrated.shoes === DEFAULT_FEMALE_OUTFIT.shoes) {
+      migrated.shoes = 'collection_shiba_charms';
+    }
+    migrated.accessory = DEFAULT_FEMALE_OUTFIT.accessory;
+  }
+  for (const slot of ['head', 'top', 'bottom', 'shoes', 'accessory']) {
+    const id = migrated[slot];
+    if (typeof id === 'string' && getFashionItem(id)?.slot === slot) {
+      base[slot] = id;
+    }
+  }
+  return base;
+};
+
 const loadState = () => {
   try {
     if (fs.existsSync(STATE_FILE)) {
       const parsed = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
       if (parsed && parsed.profile && Array.isArray(parsed.leaderboard)) {
+        parsed.profile.equipped = sanitizePlaytestOutfit(parsed.profile.equipped);
         return parsed;
       }
     }

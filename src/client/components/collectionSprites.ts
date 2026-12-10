@@ -19,20 +19,12 @@ const OPEN_TOE_COLLECTION_SHOES = new Set([
   'collection_tan_slippers',
 ]);
 
-const BULKY_HEADGEAR_IDS = new Set([
-  'head_cozy_frog',
-  'head_odd_propeller',
-  'head_us_dino_hood',
-  'head_zh_panda_hood',
+const WIDE_BRIM_OR_TALL_CROWN_HEAD_IDS = new Set([
   'head_meme_nonla',
-  'head_vn_ninja_lead',
   'head_odd_mushroom',
   'head_br_carnival_plume',
-  'head_in_royal_pagri',
+  'head_odd_propeller',
   'collection_clockwork_hat',
-  'collection_khaki_bucket',
-  'collection_iridescent_bucket',
-  'collection_bunny_beanie',
 ]);
 
 export const isShortSleeveCollectionTop = (id: string): boolean =>
@@ -601,6 +593,10 @@ type ShoeFitSpec = {
 };
 
 const getShoeFitSpec = (id: string): ShoeFitSpec => {
+  // 3D Plush Shiba Inu Slippers
+  if (id === 'collection_shiba_charms') {
+    return { shoeY: 171, shoeW: 24, shoeH: 22, leftX: 47, rightX: 89 };
+  }
   // Tall white ankle-sock shoes
   if (/black_loafers|red_maryjanes|ribbon_shoes/.test(id)) {
     return { shoeY: 169, shoeW: 23, shoeH: 24, leftX: 48, rightX: 89 };
@@ -1431,6 +1427,47 @@ export const placeCollectionOnAvatar = (
   if (slot === 'shoes') {
     const spec = getShoeFitSpec(id);
     const [leftBox, rightBox] = extractIndividualShoePair(trimmed);
+    if (id === 'collection_shiba_charms') {
+      if (view === 'quarter') {
+        ctx.drawImage(trimmed, rightBox.x, rightBox.y, rightBox.w, rightBox.h, 50, 172, 23, 21);
+        ctx.drawImage(trimmed, rightBox.x, rightBox.y, rightBox.w, rightBox.h, 90, 172, 24, 21);
+        return canvas;
+      }
+      ctx.drawImage(
+        trimmed,
+        leftBox.x,
+        leftBox.y,
+        leftBox.w,
+        leftBox.h,
+        spec.leftX,
+        spec.shoeY,
+        spec.shoeW,
+        spec.shoeH
+      );
+      ctx.drawImage(
+        trimmed,
+        rightBox.x,
+        rightBox.y,
+        rightBox.w,
+        rightBox.h,
+        spec.rightX,
+        spec.shoeY,
+        spec.shoeW,
+        spec.shoeH
+      );
+      if (view === 'rear') {
+        shadeRearSilhouette(ctx, spec.leftX, spec.shoeY, spec.shoeW, spec.shoeH);
+        shadeRearSilhouette(ctx, spec.rightX, spec.shoeY, spec.shoeW, spec.shoeH);
+        // Cute cream curled Shiba tail puffs on the back of each plush slipper
+        for (const cx of [spec.leftX + 11, spec.rightX + 11]) {
+          ctx.fillStyle = '#18181b';
+          ctx.fillRect(cx - 1, spec.shoeY + 11, 5, 5);
+          ctx.fillStyle = '#fef3c7';
+          ctx.fillRect(cx, spec.shoeY + 12, 3, 3);
+        }
+      }
+      return canvas;
+    }
     if (view === 'quarter') {
       // Sculpt crisp 3/4 right-facing side-profile shoes so BOTH shoes point right along the 3/4 character facing/run direction
       // and weld their 16px ankle collars (52..67 & 92..107) directly under the character's ankles & pant cuffs!
@@ -1590,40 +1627,51 @@ export const placeCollectionOnAvatar = (
     return canvas;
   }
 
-  if (id === 'collection_shiba_charms') {
-    // Cute Shiba Inu shoe charms perched right on the vamp of left & right shoes!
-    const [leftCharm, rightCharm] = extractIndividualShoePair(trimmed);
+  if (id === 'collection_cream_headphones') {
+    const isHairOnly =
+      !equippedHeadId ||
+      equippedHeadId === 'head_daily_messy' ||
+      equippedHeadId === 'head_daily_bob' ||
+      equippedHeadId === 'head_elegant_pearl' ||
+      equippedHeadId === 'collection_ruby_tiara';
+    const hideTopArchUnderWideBrim = Boolean(
+      equippedHeadId && WIDE_BRIM_OR_TALL_CROWN_HEAD_IDS.has(equippedHeadId)
+    );
+    const archH = Math.max(1, Math.round(trimmed.height * 0.55));
+    const cupY0 = Math.round(trimmed.height * 0.53);
+    const cupSh = Math.max(1, trimmed.height - cupY0);
+    const cupLw = Math.max(1, Math.round(trimmed.width * 0.26));
+    const cupRx0 = Math.round(trimmed.width * 0.74);
+    const cupRw = Math.max(1, trimmed.width - cupRx0);
+
     if (view === 'quarter') {
-      ctx.drawImage(trimmed, rightCharm.x, rightCharm.y, rightCharm.w, rightCharm.h, 58, 178, 15, 13);
-      ctx.drawImage(trimmed, rightCharm.x, rightCharm.y, rightCharm.w, rightCharm.h, 98, 178, 15, 13);
+      const topY = isHairOnly ? 6 : 3;
+      if (!hideTopArchUnderWideBrim) {
+        ctx.drawImage(trimmed, 0, 0, trimmed.width, archH, 46, topY, 63, 32 - topY);
+      }
+      // Near-left cushioned earcup clamped squarely onto near-left ear (x=52..58, y=35..45)
+      ctx.drawImage(trimmed, 0, cupY0, cupLw, cupSh, 46, 31, 15, 17);
+      // Foreshortened far-right earcup peeking behind right cheek edge (x=101..108, y=32..47)
+      ctx.drawImage(trimmed, cupRx0, cupY0, cupRw, cupSh, 101, 32, 7, 15);
+      outlineSilhouette(ctx, 45, topY - 1, 65, 49 - topY);
       return canvas;
     }
-    ctx.drawImage(trimmed, leftCharm.x, leftCharm.y, leftCharm.w, leftCharm.h, 51, 178, 17, 14);
-    ctx.drawImage(trimmed, rightCharm.x, rightCharm.y, rightCharm.w, rightCharm.h, 92, 178, 17, 14);
-    return canvas;
-  }
 
-  if (id === 'collection_cream_headphones') {
-    if (equippedHeadId && BULKY_HEADGEAR_IDS.has(equippedHeadId)) {
-      // Wear studio headphones draped coolly around the neck so frog/propeller/dino hats never clip!
-      const nx = view === 'quarter' ? 60 : 58;
-      ctx.drawImage(trimmed, nx, 53, 44, 22);
-      outlineSilhouette(ctx, nx, 53, 44, 22);
-    } else if (view === 'quarter') {
-      const splitSy = Math.round(trimmed.height * 0.62);
-      const lowSh = Math.max(1, trimmed.height - splitSy);
-      const halfSw = Math.floor(trimmed.width / 2);
-      ctx.drawImage(trimmed, 0, 0, trimmed.width, splitSy, 49, 7, 60, 26);
-      ctx.drawImage(trimmed, 0, splitSy, halfSw, lowSh, 48, 33, 31, 16);
-      ctx.drawImage(trimmed, halfSw, splitSy, trimmed.width - halfSw, lowSh, 93, 33, 17, 15);
-      outlineSilhouette(ctx, 46, 6, 66, 45);
-    } else {
-      ctx.drawImage(trimmed, 47, 7, 66, 42);
-      if (view === 'rear') {
-        shadeRearSilhouette(ctx, 47, 7, 66, 42);
-      }
-      outlineSilhouette(ctx, 47, 7, 66, 42);
+    const topY = isHairOnly ? 6 : 3;
+    const archX = isHairOnly ? 46 : 44;
+    const archW = isHairOnly ? 68 : 72;
+    const leftCupX = isHairOnly ? 46 : 44;
+    const rightCupX = isHairOnly ? 100 : 102;
+    if (!hideTopArchUnderWideBrim) {
+      ctx.drawImage(trimmed, 0, 0, trimmed.width, archH, archX, topY, archW, 32 - topY);
     }
+    // Left & right cushioned earcups clamped directly onto left & right ears (y=31..48)
+    ctx.drawImage(trimmed, 0, cupY0, cupLw, cupSh, leftCupX, 31, 14, 17);
+    ctx.drawImage(trimmed, cupRx0, cupY0, cupRw, cupSh, rightCupX, 31, 14, 17);
+    if (view === 'rear') {
+      shadeRearSilhouette(ctx, archX, topY, archW, 49 - topY);
+    }
+    outlineSilhouette(ctx, archX - 1, topY - 1, archW + 2, 50 - topY);
     return canvas;
   }
 
@@ -1726,25 +1774,25 @@ export const buildCollectionStrideStrip = (
     ],
   ];
 
-  if (slot === 'shoes' || id === 'collection_shiba_charms') {
+  if (slot === 'shoes') {
     const [, rightBox] = extractIndividualShoePair(trimmed);
 
     if (id === 'collection_shiba_charms') {
-      const drawCharm = (ankleX: number, ankleY: number, rot: number) => {
+      const drawShibaSlipper = (ankleX: number, ankleY: number, rot: number, sw: number) => {
         ctx.save();
         ctx.translate(Math.round(ankleX), Math.round(ankleY));
-        if (rot !== 0) ctx.rotate(rot);
-        ctx.drawImage(trimmed, rightBox.x, rightBox.y, rightBox.w, rightBox.h, -1, 1, 15, 13);
+        if (rot !== 0) ctx.rotate(rot * 0.65);
+        ctx.drawImage(trimmed, rightBox.x, rightBox.y, rightBox.w, rightBox.h, -10, -5, sw, 21);
         ctx.restore();
       };
       WALK_ANKLE_JOINTS.forEach(([lAnkle, rAnkle, rightFirst], fIdx) => {
         const ox = fIdx * GW;
         if (rightFirst) {
-          drawCharm(ox + rAnkle.ankleX, rAnkle.ankleY, rAnkle.rot);
-          drawCharm(ox + lAnkle.ankleX, lAnkle.ankleY, lAnkle.rot);
+          drawShibaSlipper(ox + rAnkle.ankleX, rAnkle.ankleY, rAnkle.rot, 24);
+          drawShibaSlipper(ox + lAnkle.ankleX, lAnkle.ankleY, lAnkle.rot, 23);
         } else {
-          drawCharm(ox + lAnkle.ankleX, lAnkle.ankleY, lAnkle.rot);
-          drawCharm(ox + rAnkle.ankleX, rAnkle.ankleY, rAnkle.rot);
+          drawShibaSlipper(ox + lAnkle.ankleX, lAnkle.ankleY, lAnkle.rot, 23);
+          drawShibaSlipper(ox + rAnkle.ankleX, rAnkle.ankleY, rAnkle.rot, 24);
         }
       });
       return strip;
@@ -1941,13 +1989,12 @@ export const buildCollectionCatwalkStrip = (
 
   const trimmed = trimCollectionImage(image, id);
 
-  if (slot === 'shoes' || id === 'collection_shiba_charms') {
-    const isCharm = id === 'collection_shiba_charms';
+  if (slot === 'shoes') {
+    const isPlushShiba = id === 'collection_shiba_charms';
     const spec = getShoeFitSpec(id);
-    const pw = isCharm ? 17 : spec.shoeW;
-    const ph = isCharm ? 14 : spec.shoeH;
-    const yOff = isCharm ? -1 : 0;
-    const isOpenToe = !isCharm && OPEN_TOE_COLLECTION_SHOES.has(id);
+    const pw = spec.shoeW;
+    const ph = spec.shoeH;
+    const isOpenToe = !isPlushShiba && OPEN_TOE_COLLECTION_SHOES.has(id);
     const [leftBox, rightBox] = extractIndividualShoePair(trimmed);
     const poses: Array<[[number, number], [number, number]]> = [
       [
@@ -1966,16 +2013,16 @@ export const buildCollectionCatwalkStrip = (
     poses.forEach(([lF, rF], idx) => {
       const ox = idx * GW;
       const lx = ox + Math.round(lF[0] - pw / 2);
-      const ly = lF[1] + yOff - ph;
+      const ly = lF[1] - ph;
       const rx = ox + Math.round(rF[0] - pw / 2);
-      const ry = rF[1] + yOff - ph;
+      const ry = rF[1] - ph;
       if (isOpenToe) {
         paintEnclosedFrontOpenToeFoot(ctx, lx, ly, pw, ph);
         paintEnclosedFrontOpenToeFoot(ctx, rx, ry, pw, ph);
       }
       ctx.drawImage(trimmed, leftBox.x, leftBox.y, leftBox.w, leftBox.h, lx, ly, pw, ph);
       ctx.drawImage(trimmed, rightBox.x, rightBox.y, rightBox.w, rightBox.h, rx, ry, pw, ph);
-      if (!isCharm) {
+      if (!isPlushShiba) {
         outlineSilhouette(ctx, lx - 1, ly - 1, pw + 2, ph + 2);
         outlineSilhouette(ctx, rx - 1, ry - 1, pw + 2, ph + 2);
       }
